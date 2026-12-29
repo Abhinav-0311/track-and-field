@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: track-and-field
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: echo "Zero runtime dependencies"
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: ALLOWED_ORIGINS
+        value: "*"
+      - key: MAX_ROOMS
+        value: "40"
+      - key: MAX_CONN_PER_IP
+        value: "12"
+      - key: LOBBY_IDLE_MS
+        value: "900000"
+      - key: MAX_WS_MSG_PER_SEC
+        value: "60"

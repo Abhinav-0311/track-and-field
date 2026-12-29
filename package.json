@@ -1,0 +1,11 @@
+{
+  "name": "track-and-field",
+  "version": "1.0.0",
+  "description": "Track and Field — 1v1 & 2v2 multiplayer 10-sport stadium championship (Three.js + Node/WebSocket)",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node scripts/build-pages.mjs",
+    "test": "node --test tests/game.test.js"
+  }
+}

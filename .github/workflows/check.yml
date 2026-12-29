@@ -1,0 +1,64 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Run unit & integration tests
+        run: npm test
+
+      - name: Build static Cloudflare Pages bundle
+        run: npm run build
+
+      - name: Verify generated dist bundle & cleared branding/audio
+        shell: node {0}
+        run: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const required = [
+            'dist/index.html',
+            'dist/net-config.js',
+            'dist/_headers',
+            'dist/styles.css',
+            'dist/js/client.js',
+            'dist/js/audio.js',
+            'dist/shared/constants.js',
+            'dist/vendor/three.module.min.js',
+            'dist/assets/models/athlete_hero.glb',
+            'dist/assets/audio/ATTRIBUTION.md',
+          ];
+          for (const file of required) {
+            if (!fs.existsSync(file)) throw new Error(`Missing build artifact: ${file}`);
+          }
+          // Ensure server code is NEVER published to Cloudflare Pages dist/
+          if (fs.existsSync('dist/server.js') || fs.existsSync('dist/server')) {
+            throw new Error('Server code must not be present in dist/!');
+          }
+          const html = fs.readFileSync('dist/index.html', 'utf8');
+          if (/Grand Arena/i.test(html)) throw new Error('Stale Grand Arena branding found in dist/index.html');
+          const audioJs = fs.readFileSync('dist/js/audio.js', 'utf8');
+          if (/premierecopilot/i.test(audioJs)) throw new Error('Uncleared premierecopilot reference in audio.js');
+          console.log('Verified Track and Field static dist bundle:', required.length, 'required artifacts');

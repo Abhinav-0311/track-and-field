@@ -1,0 +1,26 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Temporary captures, logs & verification artifacts
+*.log
+npm-debug.log*
+captures/
+tmp/
+__pycache__/
+*.pyc
+
+# Large non-runtime Blender source/draft files (runtime GLBs live in public/assets/models/)
+assets_src/
+
+# OS / Editor noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
