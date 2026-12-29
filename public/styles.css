@@ -126,21 +126,16 @@ button:disabled { cursor: default; opacity: 0.45; }
   font-weight: 700;
   font-size: 1.1rem;
   letter-spacing: -0.02em;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
-.brand-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--on-accent);
-  display: grid;
-  place-items: center;
-}
-
-.header-product {
-  color: var(--muted);
-  font-size: 0.84rem;
+.slop-mascot {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
 }
 
 .header-tools {
@@ -174,6 +169,8 @@ button:disabled { cursor: default; opacity: 0.45; }
 }
 
 .appearance select {
+  appearance: none;
+  -webkit-appearance: none;
   border: 0;
   background: transparent;
   color: var(--ink);
@@ -1357,6 +1354,13 @@ body.touch-pad-on .pad-btn {
 
 /* NARROW PORTRAIT PHONES (e.g. 390x844) — prevent top-bar overflow & tidy 2-row Tennis grid */
 @media (max-width: 600px) {
+  .app { padding: 10px 14px 28px; }
+  .masthead { gap: 8px; padding: 8px 0 12px; }
+  .brand { font-size: 0.96rem; gap: 7px; }
+  .slop-mascot { width: 30px; height: 30px; }
+  .header-tools { gap: 6px; min-width: 0; }
+  .conn-pill { font-size: 0.72rem; padding: 3px 8px; white-space: nowrap; }
+  .appearance { padding: 4px 8px; gap: 4px; font-size: 0.76rem; }
   .hud-top-left,
   .hud-top-right {
     flex-wrap: wrap;
