@@ -10,10 +10,14 @@
   <meta property="og:title" content="Track and Field" />
   <meta property="og:description" content="Race, jump, throw, aim, and swim in real-time 3D. 1v1 &amp; 2v2 across 10 stadium sports." />
   <meta property="og:type" content="website" />
-  <meta name="twitter:card" content="summary" />
+  <meta property="og:image" content="/assets/logo.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Track and Field" />
   <meta name="twitter:description" content="1v1 &amp; 2v2 multiplayer 3D stadium championship across 10 sports." />
+  <meta name="twitter:image" content="/assets/logo.jpg" />
   <title>Track and Field</title>
+  <link rel="icon" type="image/jpeg" href="/assets/icon.jpg" />
+  <link rel="apple-touch-icon" href="/assets/icon.jpg" />
   <script src="/net-config.js"></script>
   <script>
     let appearance;
@@ -211,18 +215,13 @@
                 <div><strong id="careerStreak">0</strong><span>Streak</span></div>
               </div>
             </div>
-            <section id="play-more-games" class="results" aria-labelledby="play-more-games-title">
-              <div class="results-heading">
-                <h2 id="play-more-games-title">Play More Games</h2>
-              </div>
-              <a class="btn-link" href="https://slop-studios.vercel.app/#games" target="_blank" rel="noopener noreferrer">Browse Slop Studios games</a>
-            </section>
           </div>
         </aside>
 
         <!-- RIGHT PANEL: 10-SPORT SHOWCASE, QTE SYSTEM & CONTROLS -->
         <section class="showcase-panel">
           <div class="showcase-hero">
+            <img class="showcase-banner" src="/assets/logo.jpg" alt="Track and Field — 10 Stadium Sports" />
             <div class="showcase-copy">
               <span class="kicker">TRACK AND FIELD · 10-SPORT CHAMPIONSHIP</span>
               <h2>Ten stadium events, non-stop momentum.</h2>
@@ -272,6 +271,10 @@
                 <div><kbd>PAD</kbd><span>Touch Pad Toggle</span></div>
               </div>
             </div>
+          </div>
+
+          <div class="more-games-row">
+            <a id="playMoreGamesBtn" class="more-games-btn" href="https://slop-studios.vercel.app/#games" target="_blank" rel="noopener noreferrer">PLAY MORE GAMES →</a>
           </div>
         </section>
       </main>
