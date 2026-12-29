@@ -12,6 +12,7 @@ const els = {
   hudOverlay: $('hudOverlay'),
   connStatusPill: $('connStatusPill'),
   appearanceSelect: $('appearanceSelect'),
+  noticeBanner: $('noticeBanner'),
   errorBanner: $('errorBanner'),
 
   inviteJoinView: $('inviteJoinView'),
@@ -28,6 +29,9 @@ const els = {
   createPlaylistSelect: $('createPlaylistSelect'),
   createVisibilitySelect: $('createVisibilitySelect'),
   playSoloBtn: $('playSoloBtn'),
+  playSoloLabel: $('playSoloLabel'),
+  playSoloHint: $('playSoloHint'),
+  quickTrySprintBtn: $('quickTrySprintBtn'),
   createRoomBtn: $('createRoomBtn'),
   joinCodeInput: $('joinCodeInput'),
   joinRoomBtn: $('joinRoomBtn'),
@@ -85,6 +89,7 @@ const els = {
   adrenalinePct: $('adrenalinePct'),
   adrenalineFill: $('adrenalineFill'),
   surgeBtn: $('surgeBtn'),
+  firstCuePill: $('firstCuePill'),
   eventControls: $('eventControls'),
   stageModal: $('stageModal'),
   scoreboardModal: $('scoreboardModal'),
@@ -99,12 +104,19 @@ let lastPhase = null;
 let lastDynamicStage = null;
 let lastRaceStarted = false;
 let lastMissedBeatAt = -1;
-let recordedMatchId = null;
 let forceTouch = false;
 let lastRoomCode = null;
 let reconnectToken = null;
 let intentionalLeave = false;
-let recordedSummaryKey = null;
+const recordedSummaryKeys = new Set();
+const newPBEvents = new Set();
+let activeMatchIdSeen = null;
+let lastModalKey = '';
+let rematchPending = false;
+let firstAttemptKey = '';
+let firstAttemptDone = false;
+let errTimer = null;
+let noticeTimer = null;
 const pendingMsgs = [];
 let wakeTimer = null;
 
@@ -188,18 +200,19 @@ const qte = new QteController({
 
 function loadCareer() {
   try {
-    return (
-      JSON.parse(localStorage.getItem('ga-career') || localStorage.getItem('rio-career') || 'null') || {
-        matches: 0,
-        wins: 0,
-        golds: 0,
-        best: 0,
-        streak: 0,
-      }
-    );
-  } catch {
-    return { matches: 0, wins: 0, golds: 0, best: 0, streak: 0 };
-  }
+    const parsed = JSON.parse(localStorage.getItem('ga-career') || localStorage.getItem('rio-career') || 'null');
+    if (parsed && typeof parsed === 'object') {
+      return {
+        matches: Number(parsed.matches) || 0,
+        wins: Number(parsed.wins) || 0,
+        golds: Number(parsed.golds) || 0,
+        best: Number(parsed.best) || 0,
+        streak: Number(parsed.streak) || 0,
+        recordedMatchIds: Array.isArray(parsed.recordedMatchIds) ? parsed.recordedMatchIds.slice(-50) : [],
+      };
+    }
+  } catch {}
+  return { matches: 0, wins: 0, golds: 0, best: 0, streak: 0, recordedMatchIds: [] };
 }
 
 function saveCareer(data) {
@@ -227,7 +240,7 @@ function loadPBs() {
 }
 
 function savePB(evId, label, numericVal, lowerIsBetter = false) {
-  if (!evId || !Number.isFinite(numericVal) || numericVal <= 0) return;
+  if (!evId || !Number.isFinite(numericVal) || numericVal <= 0) return false;
   const pbs = loadPBs();
   const prev = pbs[evId];
   const isBetter = !prev || (lowerIsBetter ? numericVal < prev.val : numericVal > prev.val);
@@ -237,7 +250,46 @@ function savePB(evId, label, numericVal, lowerIsBetter = false) {
       localStorage.setItem('ga-pbs', JSON.stringify(pbs));
     } catch {}
     renderShowcaseCards();
+    return true;
   }
+  return false;
+}
+
+function isTouchUi() {
+  if (forceTouch || document.body.classList.contains('touch-pad-on')) return true;
+  return Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches && window.innerWidth <= 960);
+}
+
+function updatePlaySoloCopy() {
+  const plId = els.createPlaylistSelect?.value || 'decathlon';
+  const pl = PLAYLISTS[plId] || PLAYLISTS.decathlon;
+  const diffSel = els.createDifficultySelect;
+  const diffRaw = diffSel?.options?.[diffSel.selectedIndex]?.text || 'Rookie';
+  const diffShort = diffRaw.replace(/\s*\(.*\)/, '');
+  let btnText = `⚡ Play ${pl.label}`;
+  let hintText = `vs ${diffShort} AI · Saves your PB & record`;
+
+  if (plId === 'decathlon') {
+    btnText = '⚡ Play 10-Sport Championship';
+    hintText = `Full 10-sport run (~3 min) · vs ${diffShort} AI · Saves PB & record`;
+  } else if (plId === 'medley') {
+    btnText = '⚡ Play 4-Sport Medley';
+    hintText = `Sprint, Archery, Tennis & Hoops · vs ${diffShort} AI`;
+  } else if (plId === 'track') {
+    btnText = '⚡ Play Track & Aquatics (3)';
+    hintText = `Sprint, Hurdles & Swimming · vs ${diffShort} AI`;
+  } else if (plId === 'courts') {
+    btnText = '⚡ Play Courts & Range (4)';
+    hintText = `Archery, Skeet, Tennis & Hoops · vs ${diffShort} AI`;
+  } else if (pl.events?.length === 1) {
+    const ev = EVENTS.find((e) => e.id === pl.events[0]);
+    if (ev) {
+      btnText = `⚡ Play ${ev.name} (1 Sport)`;
+      hintText = `Quick solo event · vs ${diffShort} AI · Try to beat your PB`;
+    }
+  }
+  if (els.playSoloLabel) els.playSoloLabel.textContent = btnText;
+  if (els.playSoloHint) els.playSoloHint.textContent = hintText;
 }
 
 function renderShowcaseCards() {
@@ -319,6 +371,9 @@ function initUI() {
 
   // Populate clickable 10-Sport Showcase Grid with Personal Bests
   renderShowcaseCards();
+  updatePlaySoloCopy();
+  els.createPlaylistSelect?.addEventListener('change', updatePlaySoloCopy);
+  els.createDifficultySelect?.addEventListener('change', updatePlaySoloCopy);
 
   // Handle ?room=CODE invite-first view
   const params = new URLSearchParams(window.location.search);
@@ -351,6 +406,7 @@ function connectWS() {
     }
     els.connStatusPill.textContent = 'Connected';
     els.connStatusPill.className = 'conn-pill conn-ok';
+    clearNotice();
     if (pingTimer) clearInterval(pingTimer);
     pingTimer = setInterval(() => {
       if (ws?.readyState === WebSocket.OPEN) send({ type: 'ping', t: Date.now() });
@@ -390,6 +446,12 @@ function connectWS() {
       return;
     }
     if (msg.type === 'error') {
+      rematchPending = false;
+      const rematchBtn = document.getElementById('rematchBtn');
+      if (rematchBtn) {
+        rematchBtn.disabled = false;
+        rematchBtn.textContent = state?.eventCount === 1 ? 'Play Again' : 'Rematch';
+      }
       if (String(msg.message || '').toLowerCase().includes('not found') || String(msg.message || '').toLowerCase().includes('full')) {
         lastRoomCode = null;
         reconnectToken = null;
@@ -401,7 +463,11 @@ function connectWS() {
       lastRoomCode = null;
       reconnectToken = null;
       state = null;
+      lastModalKey = '';
+      rematchPending = false;
+      activeMatchIdSeen = null;
       qte.stop(false);
+      els.firstCuePill?.classList.add('hidden');
       showScreen('home');
       refreshPublicRooms();
       return;
@@ -429,19 +495,52 @@ function connectWS() {
   });
 }
 
+const FIRST_ACTION_TYPES = new Set([
+  'sprint_tap',
+  'jump_press',
+  'throw_action',
+  'shot_release',
+  'archery_release',
+  'skeet_fire',
+  'tennis_swing',
+  'tennis_special',
+  'bball_shoot',
+]);
+
 function send(obj) {
+  if (obj && FIRST_ACTION_TYPES.has(obj.type)) {
+    firstAttemptDone = true;
+  }
   if (ws && ws.readyState === WebSocket.OPEN) {
     ws.send(JSON.stringify(obj));
   } else if (obj && (obj.type === 'create_room' || obj.type === 'join_room')) {
-    pendingMsgs.push(obj);
-    showError('Connecting to server… joining automatically.');
+    if (!pendingMsgs.some((m) => m.type === obj.type && m.playlist === obj.playlist && m.code === obj.code)) {
+      pendingMsgs.push(obj);
+    }
+    showNotice('Connecting to server… starting automatically.');
   }
 }
 
+function clearNotice() {
+  clearTimeout(noticeTimer);
+  els.noticeBanner?.classList.add('hidden');
+}
+
+function showNotice(msg) {
+  if (!els.noticeBanner) return;
+  els.errorBanner.classList.add('hidden');
+  els.noticeBanner.textContent = msg;
+  els.noticeBanner.classList.remove('hidden');
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => els.noticeBanner.classList.add('hidden'), 5000);
+}
+
 function showError(msg) {
+  clearNotice();
   els.errorBanner.textContent = msg;
   els.errorBanner.classList.remove('hidden');
-  setTimeout(() => els.errorBanner.classList.add('hidden'), 4000);
+  clearTimeout(errTimer);
+  errTimer = setTimeout(() => els.errorBanner.classList.add('hidden'), 4200);
 }
 
 function showScreen(screen) {
@@ -504,17 +603,28 @@ function clearHeldInputs(releaseActive = false) {
 
 function onStateUpdate() {
   if (!state) return;
+  if (state.matchId && state.matchId !== activeMatchIdSeen) {
+    activeMatchIdSeen = state.matchId;
+    newPBEvents.clear();
+    rematchPending = false;
+  }
+  if (state.phase !== 'podium') {
+    rematchPending = false;
+  }
   if (state.phase !== lastPhase || state.currentEventId !== lastRenderedEventId) {
     clearHeldInputs(false);
     lastPhase = state.phase;
     lastMissedBeatAt = -1;
   }
   if (state.phase === 'lobby') {
-    recordedMatchId = null;
+    lastModalKey = '';
+    activeMatchIdSeen = null;
+    rematchPending = false;
     lastRaceStarted = false;
     sfx.stopAmbience();
     qte.stop(false);
     lastRenderedEventId = null;
+    els.firstCuePill?.classList.add('hidden');
     showScreen('lobby');
     renderLobby();
     return;
@@ -666,63 +776,121 @@ function renderHud() {
     renderEventControls(state.currentEventId, me);
   }
 
-  // Phase Modals (Intro, Summary, Podium)
+  // First-attempt non-blocking cue across all 10 sports
+  updateFirstAttemptCue(evMeta, me);
+
+  // Phase Modals (Intro, Summary, Podium) — keep DOM & focus stable across state updates
+  const matchKeyBase = state.matchId || `${state.code}-${state.matchSeq || 0}`;
   if (state.phase === 'intro') {
     qte.stop(false);
     const countLabel = state.phaseTimer > 2 ? '3' : state.phaseTimer > 1 ? '2' : state.phaseTimer > 0.35 ? '1' : 'GO!';
+    const modalKey = `intro:${matchKeyBase}:${state.eventIndex}:${state.currentEventId}:${isTouchUi() ? 'touch' : 'kb'}`;
     els.stageModal.classList.remove('hidden');
-    els.stageModal.innerHTML = `
-      <div class="modal-card">
-        <span class="kicker">SPORT ${state.eventIndex + 1} OF ${state.eventCount}</span>
-        <h2>${evMeta.icon} ${evMeta.name}</h2>
-        <div class="intro-countdown">${countLabel}</div>
-        ${renderIntroKeycaps(state.currentEventId)}
-        <p style="color:var(--muted);margin-top:6px;font-size:0.86rem;">${evMeta.subtitle}</p>
-      </div>
-    `;
+    if (lastModalKey !== modalKey) {
+      lastModalKey = modalKey;
+      els.stageModal.innerHTML = `
+        <div class="modal-card">
+          <span class="kicker">SPORT ${state.eventIndex + 1} OF ${state.eventCount}</span>
+          <h2>${evMeta.icon} ${evMeta.name}</h2>
+          <div id="introCount" class="intro-countdown">${countLabel}</div>
+          ${renderIntroKeycaps(state.currentEventId)}
+          <p style="color:var(--muted);margin-top:6px;font-size:0.86rem;">${evMeta.subtitle}</p>
+        </div>
+      `;
+    } else {
+      const cnt = document.getElementById('introCount');
+      if (cnt && cnt.textContent !== countLabel) cnt.textContent = countLabel;
+    }
   } else if (state.phase === 'event_summary') {
     qte.stop(false);
     const latest = state.eventHistory[state.eventHistory.length - 1];
-    const sumKey = `${state.code}-${state.eventHistory.length}`;
-    if (recordedSummaryKey !== sumKey && me) {
-      recordedSummaryKey = sumKey;
+    const sumKey = `${matchKeyBase}:${state.eventIndex}:${state.currentEventId}`;
+    if (!recordedSummaryKeys.has(sumKey) && me) {
+      recordedSummaryKeys.add(sumKey);
       const myEv = me.ev || {};
       const evId = state.currentEventId;
+      let isNewPB = false;
       if (['sprint', 'hurdles', 'swimming'].includes(evId) && myEv.finishTime > 0) {
-        savePB(evId, `${myEv.finishTime.toFixed(2)}s`, myEv.finishTime, true);
+        isNewPB = savePB(evId, `${myEv.finishTime.toFixed(2)}s`, myEv.finishTime, true);
       } else if (evId === 'longjump' && myEv.bestMark > 0) {
-        savePB(evId, `${myEv.bestMark.toFixed(2)}m`, myEv.bestMark);
+        isNewPB = savePB(evId, `${myEv.bestMark.toFixed(2)}m`, myEv.bestMark);
       } else if ((evId === 'javelin' || evId === 'shotput') && myEv.bestDistance > 0) {
-        savePB(evId, `${myEv.bestDistance.toFixed(2)}m`, myEv.bestDistance);
+        isNewPB = savePB(evId, `${myEv.bestDistance.toFixed(2)}m`, myEv.bestDistance);
       } else if (['archery', 'skeet', 'tennis', 'basketball'].includes(evId) && myEv.score > 0) {
-        savePB(evId, `${myEv.score} pts`, myEv.score);
+        isNewPB = savePB(evId, `${myEv.score} pts`, myEv.score);
       }
+      if (isNewPB) newPBEvents.add(evId);
     }
+    const isLastEvent = state.eventIndex + 1 >= state.eventCount;
+    const nextLabel = isLastEvent ? 'Final standings in' : 'Next sport in';
+    const pct = Math.max(0, Math.min(100, (state.phaseTimer / 3.5) * 100));
+    const myRow = (latest?.rows || []).find((r) => r.playerId === state.youId);
+    const deltaA = latest?.teamDelta?.alpha ?? 0;
+    const deltaB = latest?.teamDelta?.bravo ?? 0;
+    const modalKey = `summary:${sumKey}:${newPBEvents.has(state.currentEventId) ? 'pb' : 'nopb'}`;
     els.stageModal.classList.remove('hidden');
-    els.stageModal.innerHTML = `
-      <div class="modal-card">
-        <span class="kicker">EVENT COMPLETE</span>
-        <h2>${evMeta.icon} ${evMeta.name}</h2>
-        <table class="results-table">
-          <thead><tr><th>#</th><th>Athlete</th><th>Team</th><th>Mark</th><th>Pts</th></tr></thead>
-          <tbody>
-            ${(latest?.rows || [])
-              .map(
-                (r) => `
-              <tr>
-                <td>${r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank}</td>
-                <td>${r.name}</td>
-                <td style="color:${TEAMS[r.team]?.color};font-weight:700;">${TEAMS[r.team]?.short}</td>
-                <td>${r.stat}</td>
-                <td>+${r.pointsAwarded}</td>
-              </tr>`
-              )
-              .join('')}
-          </tbody>
-        </table>
-        <p style="color:var(--muted);">Alpha ${state.teamScores.alpha} — ${state.teamScores.bravo} Bravo · Next sport in ${state.phaseTimer.toFixed(1)}s</p>
-      </div>
-    `;
+    if (lastModalKey !== modalKey) {
+      lastModalKey = modalKey;
+      els.stageModal.innerHTML = `
+        <div class="modal-card">
+          <span class="kicker">EVENT ${state.eventIndex + 1} OF ${state.eventCount} COMPLETE</span>
+          <h2>${evMeta.icon} ${evMeta.name}</h2>
+          ${
+            myRow
+              ? `<p style="font-size:0.86rem;margin:2px 0 4px;">You placed <strong>#${myRow.rank}</strong> · <strong>${myRow.stat}</strong> · earned <strong>+${myRow.pointsAwarded} athlete pts</strong>${newPBEvents.has(state.currentEventId) ? ' <span class="status-badge badge-pb">NEW PB</span>' : ''}</p>`
+              : ''
+          }
+          <div class="results-section-label">Team Championship Score</div>
+          <div class="summary-team-strip">
+            <div class="summary-team-box alpha">
+              <span class="st-name">ALPHA</span>
+              <strong class="st-score">${state.teamScores.alpha}</strong>
+              <span class="st-delta">+${deltaA} this event</span>
+            </div>
+            <span class="summary-team-vs">VS</span>
+            <div class="summary-team-box bravo">
+              <span class="st-name">BRAVO</span>
+              <strong class="st-score">${state.teamScores.bravo}</strong>
+              <span class="st-delta">+${deltaB} this event</span>
+            </div>
+          </div>
+          <div class="results-section-label">Athlete Marks &amp; Placement Points</div>
+          <table class="results-table">
+            <thead><tr><th>#</th><th>Athlete</th><th>Team</th><th>Event Mark</th><th>Athlete Pts</th></tr></thead>
+            <tbody>
+              ${(latest?.rows || [])
+                .map((r) => {
+                  const statusBadge = r.fouled
+                    ? '<span class="status-badge badge-foul">FOUL</span>'
+                    : r.unfinished
+                    ? '<span class="status-badge badge-dnf">DNF</span>'
+                    : r.playerId === state.youId && newPBEvents.has(state.currentEventId)
+                    ? '<span class="status-badge badge-pb">NEW PB</span>'
+                    : '';
+                  return `
+                <tr>
+                  <td>${r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank}</td>
+                  <td>${r.name}</td>
+                  <td style="color:${TEAMS[r.team]?.color};font-weight:700;">${TEAMS[r.team]?.short}</td>
+                  <td>${r.stat}${statusBadge}</td>
+                  <td><strong>+${r.pointsAwarded}</strong></td>
+                </tr>`;
+                })
+                .join('')}
+            </tbody>
+          </table>
+          <div class="summary-countdown-wrap">
+            <span id="summaryCountdownText" class="summary-countdown-text">${nextLabel} ${state.phaseTimer.toFixed(1)}s</span>
+            <div class="summary-progress-track"><div id="summaryProgressFill" class="summary-progress-fill" style="width:${pct.toFixed(1)}%;"></div></div>
+          </div>
+        </div>
+      `;
+    } else {
+      const txt = document.getElementById('summaryCountdownText');
+      const bar = document.getElementById('summaryProgressFill');
+      if (txt) txt.textContent = `${nextLabel} ${state.phaseTimer.toFixed(1)}s`;
+      if (bar) bar.style.width = `${pct.toFixed(1)}%`;
+    }
   } else if (state.phase === 'podium') {
     qte.stop(false);
     recordMatchCareer(me);
@@ -735,107 +903,288 @@ function renderHud() {
     const ranked = [...state.players].sort((a, b) => b.totalMatchPoints - a.totalMatchPoints);
     const isHost = state.hostId === state.youId;
     const replayLabel = state.eventCount === 1 ? 'Play Again' : 'Rematch';
+    const rankedSig = ranked.map((p) => `${p.id}:${p.totalMatchPoints}:${p.medals?.gold || 0}`).join('|');
+    const pbList = [...newPBEvents]
+      .map((id) => EVENTS.find((e) => e.id === id)?.name)
+      .filter(Boolean);
+    const modalKey = `podium:${matchKeyBase}:${isHost ? 'h' : 'g'}:${state.teamScores.alpha}:${state.teamScores.bravo}:${rankedSig}:${pbList.join(',')}`;
 
     els.stageModal.classList.remove('hidden');
-    els.stageModal.innerHTML = `
-      <div class="modal-card">
-        <span class="kicker">TRACK AND FIELD MEDAL CEREMONY</span>
-        <h2>🏆 ${winner}</h2>
-        <p style="margin-bottom:10px;">Final Score: <strong>ALPHA ${state.teamScores.alpha}</strong> — <strong>${state.teamScores.bravo} BRAVO</strong></p>
-        <table class="results-table">
-          <thead><tr><th>#</th><th>Athlete</th><th>Medals</th><th>Total Pts</th></tr></thead>
-          <tbody>
-            ${ranked
-              .map(
-                (p, i) => `
-              <tr>
-                <td>${i === 0 ? '👑' : i + 1}</td>
-                <td>${p.name}</td>
-                <td>🥇${p.medals.gold} 🥈${p.medals.silver} 🥉${p.medals.bronze}</td>
-                <td><strong>${p.totalMatchPoints}</strong></td>
-              </tr>`
-              )
-              .join('')}
-          </tbody>
-        </table>
-        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
-          ${isHost ? `<button id="rematchBtn" class="primary" style="width:auto;" type="button">${replayLabel}</button>` : ''}
-          ${isHost ? `<button id="backLobbyBtn" class="btn-secondary" type="button">Back to Lobby</button>` : ''}
-          <button id="exitGameBtn" class="btn-danger-outline" type="button">Leave Room</button>
+    if (lastModalKey !== modalKey) {
+      lastModalKey = modalKey;
+      els.stageModal.innerHTML = `
+        <div class="modal-card">
+          <span class="kicker">TRACK AND FIELD MEDAL CEREMONY</span>
+          <h2>🏆 ${winner}</h2>
+          ${
+            pbList.length > 0
+              ? `<p style="font-size:0.8rem;margin:2px 0 6px;"><span class="status-badge badge-pb">NEW PB</span> ${pbList.join(', ')}</p>`
+              : ''
+          }
+          <div class="results-section-label">Final Team Championship Score</div>
+          <div class="summary-team-strip">
+            <div class="summary-team-box alpha">
+              <span class="st-name">TEAM ALPHA</span>
+              <strong class="st-score">${state.teamScores.alpha}</strong>
+            </div>
+            <span class="summary-team-vs">FINAL</span>
+            <div class="summary-team-box bravo">
+              <span class="st-name">TEAM BRAVO</span>
+              <strong class="st-score">${state.teamScores.bravo}</strong>
+            </div>
+          </div>
+          <div class="results-section-label">Individual Athlete Points &amp; Medals</div>
+          <table class="results-table">
+            <thead><tr><th>#</th><th>Athlete</th><th>Team</th><th>Medals</th><th>Total Pts</th></tr></thead>
+            <tbody>
+              ${ranked
+                .map(
+                  (p, i) => `
+                <tr>
+                  <td>${i === 0 ? '👑' : i + 1}</td>
+                  <td>${p.name}</td>
+                  <td style="color:${TEAMS[p.team]?.color};font-weight:700;">${TEAMS[p.team]?.short}</td>
+                  <td>🥇${p.medals.gold} 🥈${p.medals.silver} 🥉${p.medals.bronze}</td>
+                  <td><strong>${p.totalMatchPoints}</strong></td>
+                </tr>`
+                )
+                .join('')}
+            </tbody>
+          </table>
+          <div class="podium-actions">
+            ${isHost ? `<button id="rematchBtn" class="primary" style="width:auto;" type="button" ${rematchPending ? 'disabled' : ''}>${rematchPending ? 'Starting…' : replayLabel}</button>` : ''}
+            ${isHost ? `<button id="backLobbyBtn" class="btn-secondary" type="button">Back to Lobby</button>` : ''}
+            <button id="exitGameBtn" class="btn-danger-outline" type="button">Leave Room</button>
+          </div>
         </div>
-      </div>
-    `;
-    els.stageModal.querySelector('#rematchBtn')?.addEventListener('click', () => send({ type: 'start_match' }));
-    els.stageModal.querySelector('#backLobbyBtn')?.addEventListener('click', () => send({ type: 'back_to_lobby' }));
-    els.stageModal.querySelector('#exitGameBtn')?.addEventListener('click', () => {
-      intentionalLeave = true;
-      send({ type: 'leave_room' });
-    });
+      `;
+      els.stageModal.querySelector('#rematchBtn')?.addEventListener('click', (e) => {
+        if (rematchPending) return;
+        rematchPending = true;
+        e.currentTarget.disabled = true;
+        e.currentTarget.textContent = 'Starting…';
+        send({ type: 'start_match' });
+      });
+      els.stageModal.querySelector('#backLobbyBtn')?.addEventListener('click', () => {
+        send({ type: 'back_to_lobby' });
+      });
+      els.stageModal.querySelector('#exitGameBtn')?.addEventListener('click', () => {
+        intentionalLeave = true;
+        send({ type: 'leave_room' });
+      });
+      const focusTarget = els.stageModal.querySelector(isHost ? '#rematchBtn' : '#exitGameBtn');
+      focusTarget?.focus({ preventScroll: true });
+    }
   } else {
+    lastModalKey = '';
     els.stageModal.classList.add('hidden');
   }
 }
 
-function renderIntroKeycaps(evId) {
-  if (evId === 'sprint' || evId === 'swimming') {
-    const verb = evId === 'swimming' ? 'Stroke Fast' : 'Run Fast';
-    return `<div class="intro-keycaps">
-      <div class="keycap-pair"><span class="keycap-badge">A</span><span class="keycap-badge alt">D</span><span>${verb}</span></div>
-      <div class="keycap-pair"><span class="keycap-badge">Q</span><span>Boost</span></div>
-    </div>`;
+function getFirstAttemptCue(evId, me) {
+  const touch = isTouchUi();
+  const stage = me?.ev?.stage || 'run';
+  if (evId === 'sprint') {
+    return touch
+      ? 'After <strong>GO</strong>: alternate <strong>LEFT / RIGHT pads</strong> fast!'
+      : 'After <strong>GO</strong>: alternate <strong>A / D</strong> fast!';
   }
   if (evId === 'hurdles') {
-    return `<div class="intro-keycaps">
-      <div class="keycap-pair"><span class="keycap-badge">A</span><span class="keycap-badge alt">D</span><span>Run</span></div>
-      <div class="keycap-pair"><span class="keycap-badge">SPACE</span><span>Jump Hurdle</span></div>
-    </div>`;
+    return touch
+      ? 'Alternate <strong>L / R pads</strong> to run · tap <strong>JUMP</strong> before each hurdle!'
+      : 'Alternate <strong>A / D</strong> to run · press <strong>SPACE</strong> before each hurdle!';
+  }
+  if (evId === 'longjump') {
+    const dist = me?.ev?.dist || 0;
+    const board = state.arena?.boardDist || 24;
+    if (stage === 'run' && dist >= board - 5) {
+      return touch ? '<strong>GREEN BOARD!</strong> Tap <strong>JUMP</strong> before the red foul!' : '<strong>GREEN BOARD!</strong> Press <strong>SPACE</strong> before the red foul!';
+    }
+    return touch
+      ? 'Tap <strong>L / R</strong> to sprint → tap <strong>JUMP</strong> on the <strong>green board</strong>!'
+      : 'Alternate <strong>A / D</strong> → press <strong>SPACE</strong> on the <strong>green board</strong>!';
+  }
+  if (evId === 'javelin') {
+    if (stage === 'angle') {
+      return touch ? 'Step 2/2: tap <strong>THROW NOW</strong> inside gold <strong>30°–42°</strong>!' : 'Step 2/2: press <strong>SPACE</strong> inside gold <strong>30°–42°</strong>!';
+    }
+    return touch
+      ? 'Step 1/2: tap <strong>L / R</strong> speed → tap <strong>PHASE 2: AIM</strong> before 22m foul!'
+      : 'Step 1/2: alternate <strong>A / D</strong> → press <strong>SPACE</strong> before 22m foul!';
+  }
+  if (evId === 'shotput') {
+    if (stage === 'angle') {
+      return touch ? 'Step 2/2: tap <strong>THROW NOW</strong> inside gold <strong>38°–52°</strong>!' : 'Step 2/2: press <strong>SPACE</strong> inside gold <strong>38°–52°</strong>!';
+    }
+    return touch
+      ? 'Step 1/2: tap <strong>L / R</strong> to build power → tap <strong>LOCK ANGLE</strong>!'
+      : 'Step 1/2: alternate <strong>A / D</strong> for power → press <strong>SPACE</strong> to lock angle!';
+  }
+  if (evId === 'archery') {
+    return touch
+      ? 'Check wind compass · aim upwind · <strong>hold &amp; release</strong> button to shoot!'
+      : 'Check wind compass · aim upwind · <strong>hold &amp; release</strong> Mouse or <strong>SPACE</strong>!';
+  }
+  if (evId === 'skeet') {
+    return touch
+      ? 'Track flying clays in sky · <strong>tap a clay</strong> or tap <strong>FIRE</strong>!'
+      : 'Track clays in sky · <strong>click a clay</strong> or aim + <strong>SPACE</strong>!';
+  }
+  if (evId === 'tennis') {
+    return touch
+      ? 'Slide or tap <strong>L / R</strong> · tap <strong>SWING</strong> as ball reaches you! (<strong>SMASH/DROP</strong> at 50%)'
+      : 'Move with <strong>A / D</strong> · press <strong>SPACE</strong> as ball reaches you! (<strong>Q</strong> Smash · <strong>E</strong> Drop)';
+  }
+  if (evId === 'basketball') {
+    return touch
+      ? '<strong>Hold &amp; release</strong> shoot button in the <strong>gold zone</strong> (shifts every shot!)'
+      : '<strong>Hold &amp; release SPACE</strong> in the <strong>gold zone</strong> (shifts every shot!)';
+  }
+  if (evId === 'swimming') {
+    const dist = me?.ev?.dist || 0;
+    if (dist >= 42 && dist <= 52 && !me?.ev?.flippedTurn) {
+      return '<strong>50m wall ahead!</strong> Keep stroking for auto <strong>Flip-Turn boost</strong>!';
+    }
+    return touch
+      ? 'Alternate <strong>LEFT / RIGHT</strong> strokes · hit <strong>50m wall</strong> for Flip-Turn boost!'
+      : 'Alternate <strong>A / D</strong> strokes · hit <strong>50m wall</strong> for Flip-Turn boost!';
+  }
+  return '';
+}
+
+function updateFirstAttemptCue(evMeta, me) {
+  if (!els.firstCuePill) return;
+  if (state.phase !== 'active' || qte.active) {
+    els.firstCuePill.classList.add('hidden');
+    return;
+  }
+  const stage = me?.ev?.stage || 'run';
+  const cueKey = `${state.matchId || state.code}:${state.eventIndex}:${state.currentEventId}`;
+  if (firstAttemptKey !== cueKey) {
+    firstAttemptKey = cueKey;
+    firstAttemptDone = false;
+  }
+  // Contextual phase reminders stay visible even after the first tap!
+  const needsBoardCue = state.currentEventId === 'longjump' && stage === 'run' && (me?.ev?.dist || 0) >= (state.arena?.boardDist || 24) - 5;
+  const needsReleaseCue = (state.currentEventId === 'javelin' || state.currentEventId === 'shotput') && stage === 'angle';
+  const needsTurnCue = state.currentEventId === 'swimming' && (me?.ev?.dist || 0) >= 42 && (me?.ev?.dist || 0) <= 52 && !me?.ev?.flippedTurn;
+  const showInitial = !firstAttemptDone && state.eventElapsed < 11.0;
+
+  if (!showInitial && !needsBoardCue && !needsReleaseCue && !needsTurnCue) {
+    els.firstCuePill.classList.add('hidden');
+    return;
+  }
+  const cue = getFirstAttemptCue(evMeta.id, me);
+  if (!cue) {
+    els.firstCuePill.classList.add('hidden');
+    return;
+  }
+  if (els.firstCuePill.innerHTML !== cue) els.firstCuePill.innerHTML = cue;
+  els.firstCuePill.classList.remove('hidden');
+}
+
+function renderIntroKeycaps(evId) {
+  const touch = isTouchUi();
+  if (evId === 'sprint' || evId === 'swimming') {
+    const verb = evId === 'swimming' ? 'Stroke Fast' : 'Run Fast';
+    return touch
+      ? `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">L PAD</span><span class="keycap-badge alt">R PAD</span><span>${verb}</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">BOOST</span><span>At 100%</span></div>
+        </div>`
+      : `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">A</span><span class="keycap-badge alt">D</span><span>${verb}</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Q</span><span>Boost</span></div>
+        </div>`;
+  }
+  if (evId === 'hurdles') {
+    return touch
+      ? `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">L / R</span><span>Run</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">JUMP</span><span>Clear Hurdle</span></div>
+        </div>`
+      : `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">A</span><span class="keycap-badge alt">D</span><span>Run</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">SPACE</span><span>Jump Hurdle</span></div>
+        </div>`;
   }
   if (evId === 'longjump' || evId === 'javelin' || evId === 'shotput') {
     const step1 = evId === 'shotput' ? 'Spin Power' : 'Build Speed';
     const step2 = evId === 'longjump' ? 'Jump at Board' : 'Lock Angle & Throw';
-    return `<div class="intro-keycaps">
-      <div class="keycap-pair"><span class="keycap-badge">A</span><span class="keycap-badge alt">D</span><span>${step1}</span></div>
-      <div class="keycap-pair"><span class="keycap-badge">SPACE</span><span>${step2}</span></div>
-    </div>`;
+    const k2 = evId === 'longjump' ? 'JUMP' : 'AIM / THROW';
+    return touch
+      ? `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">L / R</span><span>${step1}</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">${k2}</span><span>${step2}</span></div>
+        </div>`
+      : `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">A</span><span class="keycap-badge alt">D</span><span>${step1}</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">SPACE</span><span>${step2}</span></div>
+        </div>`;
   }
   if (evId === 'archery') {
-    return `<div class="intro-keycaps">
-      <div class="keycap-pair"><span class="keycap-badge">MOUSE</span><span>Aim Upwind</span></div>
-      <div class="keycap-pair"><span class="keycap-badge alt">HOLD &amp; RELEASE</span><span>Shoot Arrow</span></div>
-    </div>`;
+    return touch
+      ? `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">DRAG</span><span>Aim Upwind</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">HOLD &amp; RELEASE</span><span>Shoot Arrow</span></div>
+        </div>`
+      : `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">MOUSE</span><span>Aim Upwind</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">HOLD &amp; RELEASE</span><span>Shoot Arrow</span></div>
+        </div>`;
   }
   if (evId === 'skeet') {
-    return `<div class="intro-keycaps">
-      <div class="keycap-pair"><span class="keycap-badge">MOUSE</span><span>Track Clay</span></div>
-      <div class="keycap-pair"><span class="keycap-badge alt">CLICK</span><span>Fire</span></div>
-    </div>`;
+    return touch
+      ? `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">TAP CLAY</span><span>Shoot Sky</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">FIRE</span><span>Button</span></div>
+        </div>`
+      : `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">MOUSE</span><span>Track Clay</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">CLICK / SPACE</span><span>Fire</span></div>
+        </div>`;
   }
   if (evId === 'tennis') {
-    return `<div class="intro-keycaps">
-      <div class="keycap-pair"><span class="keycap-badge">A</span><span class="keycap-badge alt">D</span><span>Run Baseline</span></div>
-      <div class="keycap-pair"><span class="keycap-badge">SPACE</span><span>Forehand / Backhand</span></div>
-      <div class="keycap-pair"><span class="keycap-badge">Q</span><span>Smash</span><span class="keycap-badge alt">E</span><span>Drop Shot</span></div>
-    </div>`;
+    return touch
+      ? `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">L / R</span><span>Move</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">SWING</span><span>Hit Ball</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">SMASH / DROP</span><span>50% Boost</span></div>
+        </div>`
+      : `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">A</span><span class="keycap-badge alt">D</span><span>Run Baseline</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">SPACE</span><span>Forehand / Backhand</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Q</span><span>Smash</span><span class="keycap-badge alt">E</span><span>Drop Shot</span></div>
+        </div>`;
   }
   if (evId === 'basketball') {
-    return `<div class="intro-keycaps">
-      <div class="keycap-pair"><span class="keycap-badge">HOLD SPACE</span><span>Charge Bar</span></div>
-      <div class="keycap-pair"><span class="keycap-badge alt">RELEASE</span><span>Hit Gold Zone</span></div>
-    </div>`;
+    return touch
+      ? `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">HOLD BUTTON</span><span>Charge Bar</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">RELEASE</span><span>Hit Gold Zone</span></div>
+        </div>`
+      : `<div class="intro-keycaps">
+          <div class="keycap-pair"><span class="keycap-badge">HOLD SPACE</span><span>Charge Bar</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">RELEASE</span><span>Hit Gold Zone</span></div>
+        </div>`;
   }
   return '';
 }
 
 function recordMatchCareer(me) {
-  const matchKey = `${state.code}-${state.eventHistory.length}`;
-  if (!me || recordedMatchId === matchKey) return;
-  recordedMatchId = matchKey;
+  const matchKey = state.matchId || `${state.code}-${state.matchSeq || 0}-${state.eventHistory.length}`;
+  if (!me) return;
+
+  const c = loadCareer();
+  if (!Array.isArray(c.recordedMatchIds)) c.recordedMatchIds = [];
+  if (c.recordedMatchIds.includes(matchKey)) return;
+  c.recordedMatchIds.push(matchKey);
+  if (c.recordedMatchIds.length > 50) c.recordedMatchIds = c.recordedMatchIds.slice(-50);
 
   const myTeamWon =
     (me.team === 'alpha' && state.teamScores.alpha > state.teamScores.bravo) ||
     (me.team === 'bravo' && state.teamScores.bravo > state.teamScores.alpha);
 
-  const c = loadCareer();
   c.matches++;
   if (myTeamWon) {
     c.wins++;
@@ -1249,6 +1598,20 @@ function bindEvents() {
     });
   });
 
+  els.quickTrySprintBtn?.addEventListener('click', () => {
+    sfx.uiClick();
+    send({
+      type: 'create_room',
+      name: els.playerNameInput.value || 'Striker',
+      country: els.countrySelect.value,
+      mode: '1v1',
+      playlist: 'sprint',
+      difficulty: els.createDifficultySelect?.value || 'rookie',
+      isPublic: false,
+      autoStart: true,
+    });
+  });
+
   els.createRoomBtn.addEventListener('click', () => {
     sfx.uiClick();
     send({
@@ -1274,7 +1637,9 @@ function bindEvents() {
   });
 
   els.refreshRoomsBtn.addEventListener('click', refreshPublicRooms);
-  els.resetCareerBtn.addEventListener('click', () => saveCareer({ matches: 0, wins: 0, golds: 0, best: 0, streak: 0 }));
+  els.resetCareerBtn.addEventListener('click', () =>
+    saveCareer({ matches: 0, wins: 0, golds: 0, best: 0, streak: 0, recordedMatchIds: [] })
+  );
 
   els.copyCodeBtn.addEventListener('click', async () => {
     if (!state?.code) return;

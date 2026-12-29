@@ -68,6 +68,7 @@
         </div>
       </header>
 
+      <div id="noticeBanner" class="notice-banner hidden" role="status" aria-live="polite"></div>
       <div id="errorBanner" class="error-banner hidden" role="alert" aria-live="polite"></div>
 
       <!-- STEP 1: SPLIT WORKSPACE -->
@@ -107,15 +108,27 @@
             <div id="standardLobbyView">
               <div class="panel-head">
                 <h1>Step into Track and Field</h1>
-                <p class="intro">1v1 &amp; 2v2 across 10 stadium sports. Jump straight in solo or host a room for friends.</p>
+                <p class="intro">Pick a solo run below, try one quick sport, or host a room for friends.</p>
               </div>
 
-              <div class="form-stack">
+              <div class="solo-start-block">
+                <div class="section-eyebrow">Quick Solo · vs AI</div>
+                <label class="field">
+                  <span>Playlist</span>
+                  <select id="createPlaylistSelect"></select>
+                </label>
                 <button id="playSoloBtn" class="primary play-solo-btn" type="button">
-                  <span>⚡ Play Solo Now</span>
+                  <span id="playSoloLabel">⚡ Play 10-Sport Championship</span>
                   <span aria-hidden="true">→</span>
                 </button>
+                <p id="playSoloHint" class="solo-helper">10 sports in one run (~3 min) · vs Rookie AI · Saves PB &amp; record</p>
+                <button id="quickTrySprintBtn" class="btn-link quick-try-link" type="button">New here? Try 1 quick sport (100m Sprint) →</button>
+              </div>
 
+              <div class="divider"></div>
+
+              <div class="form-stack">
+                <div class="section-eyebrow">Athlete &amp; Play with Friends</div>
                 <div class="two-col">
                   <label class="field">
                     <span>Athlete Name</span>
@@ -148,19 +161,13 @@
                   </label>
                 </div>
 
-                <div class="two-col">
-                  <label class="field">
-                    <span>Playlist</span>
-                    <select id="createPlaylistSelect"></select>
-                  </label>
-                  <label class="field">
-                    <span>Visibility</span>
-                    <select id="createVisibilitySelect">
-                      <option value="private" selected>Invite-Only</option>
-                      <option value="public">Public</option>
-                    </select>
-                  </label>
-                </div>
+                <label class="field">
+                  <span>Room Visibility</span>
+                  <select id="createVisibilitySelect">
+                    <option value="private" selected>Invite-Only (Link / Code)</option>
+                    <option value="public">Public (Listed)</option>
+                  </select>
+                </label>
 
                 <button id="createRoomBtn" class="btn-secondary create-room-btn" type="button">
                   <span>Create Multiplayer Room</span>
@@ -423,6 +430,9 @@
         <div id="qteMeterFill" class="qte-bar-fill"></div>
       </div>
     </div>
+
+    <!-- FIRST-ATTEMPT NON-BLOCKING CUE -->
+    <div id="firstCuePill" class="first-cue-pill hidden" role="status" aria-live="polite"></div>
 
     <!-- BOTTOM ACTION DECK (BOOST + SPORT CONTROLS) -->
     <div class="hud-bottom">

@@ -44,6 +44,8 @@ export class GameRoom {
     this.teamScores = { alpha: 0, bravo: 0 };
     this.eventHistory = [];
     this.boostFeed = []; // recent boost / squad-assist banners
+    this.matchSeq = 0;
+    this.matchId = '';
     this.createdAt = Date.now();
     this.lastActivityAt = Date.now();
 
@@ -443,6 +445,8 @@ export class GameRoom {
   startMatch() {
     this._trimExcessPlayers();
     this._populateBotsIfNeeded();
+    this.matchSeq += 1;
+    this.matchId = `${this.code}-${this.matchSeq}`;
     this.eventQueue = [...PLAYLISTS[this.playlistId].events];
     this.eventIndex = 0;
     this.teamScores = { alpha: 0, bravo: 0 };
@@ -471,6 +475,7 @@ export class GameRoom {
     }
     this.phase = 'lobby';
     this.phaseTimer = 0;
+    this.matchId = '';
     this.arena = {};
     this.boostFeed = [];
     this.broadcastState();
@@ -1049,7 +1054,9 @@ export class GameRoom {
         ranked.map((p, idx) => ({
           playerId: p.id,
           rank: idx + 1,
-          stat: p.ev.finished ? `${p.ev.finishTime.toFixed(2)}s` : `${p.ev.dist.toFixed(1)}m`,
+          unfinished: !p.ev.finished,
+          fouled: false,
+          stat: p.ev.finished ? `${p.ev.finishTime.toFixed(2)}s` : `DNF (${p.ev.dist.toFixed(1)}m)`,
         }))
       );
     }
@@ -1114,11 +1121,18 @@ export class GameRoom {
         if (this.arena.attempt >= this.arena.maxAttempts) {
           const ranked = [...this.players.values()].sort((a, b) => b.ev.bestMark - a.ev.bestMark);
           this._finalizeEvent(
-            ranked.map((p, idx) => ({
-              playerId: p.id,
-              rank: idx + 1,
-              stat: `${p.ev.bestMark.toFixed(2)}m`,
-            }))
+            ranked.map((p, idx) => {
+              const mark = p.ev.bestMark || 0;
+              const didFoul = mark <= 0 && Boolean(p.ev.fouled);
+              const didNotFinish = mark <= 0 && !didFoul;
+              return {
+                playerId: p.id,
+                rank: idx + 1,
+                fouled: didFoul,
+                unfinished: didNotFinish,
+                stat: mark > 0 ? `${mark.toFixed(2)}m` : didFoul ? 'FOUL (0.00m)' : 'DNF (no mark)',
+              };
+            })
           );
           return;
         }
@@ -1247,11 +1261,18 @@ export class GameRoom {
         if (this.arena.attempt >= this.arena.maxAttempts) {
           const ranked = [...this.players.values()].sort((a, b) => b.ev.bestDistance - a.ev.bestDistance);
           this._finalizeEvent(
-            ranked.map((p, idx) => ({
-              playerId: p.id,
-              rank: idx + 1,
-              stat: `${p.ev.bestDistance.toFixed(2)}m`,
-            }))
+            ranked.map((p, idx) => {
+              const dist = p.ev.bestDistance || 0;
+              const didFoul = dist <= 0 && Boolean(p.ev.fouled);
+              const didNotFinish = dist <= 0 && !didFoul;
+              return {
+                playerId: p.id,
+                rank: idx + 1,
+                fouled: didFoul,
+                unfinished: didNotFinish,
+                stat: dist > 0 ? `${dist.toFixed(2)}m` : didFoul ? 'FOUL (0.00m)' : 'DNF (no throw)',
+              };
+            })
           );
           return;
         }
@@ -1415,11 +1436,18 @@ export class GameRoom {
         if (this.arena.attempt >= this.arena.maxAttempts) {
           const ranked = [...this.players.values()].sort((a, b) => b.ev.bestDistance - a.ev.bestDistance);
           this._finalizeEvent(
-            ranked.map((p, idx) => ({
-              playerId: p.id,
-              rank: idx + 1,
-              stat: `${p.ev.bestDistance.toFixed(2)}m`,
-            }))
+            ranked.map((p, idx) => {
+              const dist = p.ev.bestDistance || 0;
+              const didFoul = dist <= 0 && Boolean(p.ev.fouled);
+              const didNotFinish = dist <= 0 && !didFoul;
+              return {
+                playerId: p.id,
+                rank: idx + 1,
+                fouled: didFoul,
+                unfinished: didNotFinish,
+                stat: dist > 0 ? `${dist.toFixed(2)}m` : didFoul ? 'FOUL (0.00m)' : 'DNF (no put)',
+              };
+            })
           );
           return;
         }
@@ -1626,7 +1654,9 @@ export class GameRoom {
         ranked.map((p, idx) => ({
           playerId: p.id,
           rank: idx + 1,
-          stat: `${p.ev.score} pts (${p.ev.hits}/${p.ev.shots})`,
+          fouled: false,
+          unfinished: (p.ev.shots || 0) === 0,
+          stat: (p.ev.shots || 0) === 0 ? 'DNF (0 shots)' : `${p.ev.score} pts (${p.ev.hits}/${p.ev.shots})`,
         }))
       );
     }
@@ -1688,7 +1718,9 @@ export class GameRoom {
             ranked.map((p, idx) => ({
               playerId: p.id,
               rank: idx + 1,
-              stat: `${p.ev.score} pts`,
+              fouled: false,
+              unfinished: (p.ev.arrows || []).length === 0,
+              stat: (p.ev.arrows || []).length === 0 ? 'DNF (0 arrows)' : `${p.ev.score} pts (${(p.ev.arrows || []).length} arrows)`,
             }))
           );
           return;
@@ -1959,7 +1991,12 @@ export class GameRoom {
         ranked.map((p, idx) => ({
           playerId: p.id,
           rank: idx + 1,
-          stat: `${p.ev.score} pts (${p.ev.winners} W)`,
+          fouled: false,
+          unfinished: (p.ev.hits || 0) === 0 && (p.ev.winners || 0) === 0 && (p.ev.score || 0) === 0,
+          stat:
+            (p.ev.hits || 0) === 0 && (p.ev.winners || 0) === 0 && (p.ev.score || 0) === 0
+              ? 'DNF (0 hits)'
+              : `${p.ev.score} pts (${p.ev.winners} W)`,
         }))
       );
     }
@@ -2052,7 +2089,9 @@ export class GameRoom {
         ranked.map((p, idx) => ({
           playerId: p.id,
           rank: idx + 1,
-          stat: `${p.ev.score} pts (${p.ev.makes}/${p.ev.shots})`,
+          fouled: false,
+          unfinished: (p.ev.shots || 0) === 0,
+          stat: (p.ev.shots || 0) === 0 ? 'DNF (0 shots)' : `${p.ev.score} pts (${p.ev.makes}/${p.ev.shots})`,
         }))
       );
     }
@@ -2079,20 +2118,26 @@ export class GameRoom {
       else if (idx === 2) p.medals.bronze++;
     });
 
+    const teamDelta = { alpha: 0, bravo: 0 };
     if (teamEventTotal.alpha > teamEventTotal.bravo) {
-      this.teamScores.alpha += EVENT_TEAM_POINTS.win;
-      this.teamScores.bravo += EVENT_TEAM_POINTS.loss;
+      teamDelta.alpha = EVENT_TEAM_POINTS.win;
+      teamDelta.bravo = EVENT_TEAM_POINTS.loss;
     } else if (teamEventTotal.bravo > teamEventTotal.alpha) {
-      this.teamScores.bravo += EVENT_TEAM_POINTS.win;
-      this.teamScores.alpha += EVENT_TEAM_POINTS.loss;
+      teamDelta.bravo = EVENT_TEAM_POINTS.win;
+      teamDelta.alpha = EVENT_TEAM_POINTS.loss;
     } else {
-      this.teamScores.alpha += EVENT_TEAM_POINTS.draw;
-      this.teamScores.bravo += EVENT_TEAM_POINTS.draw;
+      teamDelta.alpha = EVENT_TEAM_POINTS.draw;
+      teamDelta.bravo = EVENT_TEAM_POINTS.draw;
     }
+    this.teamScores.alpha += teamDelta.alpha;
+    this.teamScores.bravo += teamDelta.bravo;
 
     this.eventHistory.push({
+      matchId: this.matchId,
       eventId: this.currentEventId,
       teamEventTotal,
+      teamDelta,
+      teamScoresAfter: { alpha: this.teamScores.alpha, bravo: this.teamScores.bravo },
       rows: rankedRows,
     });
 
@@ -2136,6 +2181,8 @@ export class GameRoom {
       type: 'state',
       youId: forPlayerId,
       code: this.code,
+      matchSeq: this.matchSeq,
+      matchId: this.matchId,
       hostId: this.hostId,
       mode: this.mode,
       playlistId: this.playlistId,

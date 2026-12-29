@@ -448,6 +448,85 @@ test('Audit regressions: missed beats, hurdle feedback, LJ guard, Shot Put physi
   assert.equal(full.players.get('p1').adrenaline, 0);
 });
 
+test('Same-room rematch & lobby round-trip produce unique matchId, guard double rematch, and label FOUL/DNF + teamDelta', () => {
+  const room = new GameRoom({ code: 'RMID', hostId: 'p1', mode: '1v1', playlist: 'sprint', difficulty: 'rookie' });
+  room.addPlayer({ id: 'p1', name: 'Runner', countryCode: 'BRA' });
+  room.startMatch();
+  const id1 = room.matchId;
+  assert.equal(id1, 'RMID-1');
+  assert.equal(room.buildSnapshot('p1').matchId, 'RMID-1');
+
+  // Double start_match while in intro must NOT start another round or increment matchSeq
+  room.handleMessage('p1', { type: 'start_match' });
+  assert.equal(room.matchSeq, 1);
+  assert.equal(room.matchId, 'RMID-1');
+
+  // Run out the Sprint clock without tapping so p1 records DNF
+  let guard = 0;
+  while (room.phase !== 'event_summary' && guard < 1000) {
+    room.tick(0.05);
+    guard++;
+  }
+  assert.equal(room.phase, 'event_summary');
+  const hist1 = room.eventHistory[0];
+  assert.equal(hist1.matchId, 'RMID-1');
+  assert.ok(hist1.teamDelta && typeof hist1.teamDelta.alpha === 'number' && typeof hist1.teamDelta.bravo === 'number');
+  assert.equal(hist1.teamScoresAfter.alpha, room.teamScores.alpha);
+  assert.equal(hist1.teamScoresAfter.bravo, room.teamScores.bravo);
+  const p1Row = hist1.rows.find((r) => r.playerId === 'p1');
+  assert.equal(p1Row.unfinished, true);
+  assert.ok(p1Row.stat.startsWith('DNF ('));
+
+  // Advance to podium
+  while (room.phase !== 'podium' && guard < 1200) {
+    room.tick(0.05);
+    guard++;
+  }
+  assert.equal(room.phase, 'podium');
+
+  // Same-room rematch increments matchId cleanly even when double-sent
+  room.handleMessage('p1', { type: 'start_match' });
+  room.handleMessage('p1', { type: 'start_match' });
+  assert.equal(room.matchSeq, 2);
+  assert.equal(room.matchId, 'RMID-2');
+  assert.equal(room.eventHistory.length, 0);
+  assert.equal(room.teamScores.alpha, 0);
+  assert.equal(room.teamScores.bravo, 0);
+
+  // Back to lobby clears matchId, next match increments to -3 (no collision!)
+  room.resetToLobby();
+  assert.equal(room.matchId, '');
+  room.startMatch();
+  assert.equal(room.matchId, 'RMID-3');
+
+  // Long Jump foul reports fouled=true and explicit FOUL (0.00m)
+  const lj = new GameRoom({ code: 'LJFL', hostId: 'p1', mode: '1v1', playlist: 'longjump' });
+  lj.addPlayer({ id: 'p1', name: 'Fouler', countryCode: 'USA' });
+  lj.startMatch();
+  for (let i = 0; i < 65; i++) lj.tick(0.05);
+  const ljp = lj.players.get('p1');
+  // Force foul on attempt 1
+  ljp.ev.dist = 24.9;
+  lj.handleMessage('p1', { type: 'jump_press' });
+  assert.equal(ljp.ev.fouled, true);
+  // Advance to attempt 2 and force foul again
+  let g2 = 0;
+  while (lj.arena.attempt < 2 && g2 < 500) {
+    lj.tick(0.05);
+    g2++;
+  }
+  ljp.ev.dist = 24.9;
+  lj.handleMessage('p1', { type: 'jump_press' });
+  while (lj.phase !== 'event_summary' && g2 < 900) {
+    lj.tick(0.05);
+    g2++;
+  }
+  assert.equal(lj.phase, 'event_summary');
+  const ljRow = lj.eventHistory[0].rows.find((r) => r.playerId === 'p1');
+  assert.equal(ljRow.fouled, true);
+  assert.equal(ljRow.stat, 'FOUL (0.00m)');
+});
+
 test('Release assets, /net-config.js, CORS headers, cleared audio files, and static Pages build', async () => {
   const fs = await import('node:fs');
   const path = await import('node:path');
