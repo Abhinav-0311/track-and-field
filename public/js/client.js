@@ -105,6 +105,7 @@ let lastDynamicStage = null;
 let lastRaceStarted = false;
 let lastMissedBeatAt = -1;
 let forceTouch = false;
+let lastTouchUi = null;
 let lastRoomCode = null;
 let reconnectToken = null;
 let intentionalLeave = false;
@@ -183,9 +184,9 @@ const renderer = new ArenaRenderer(els.gameCanvas, $('worldPopups'), {
 });
 
 const SKY_MODES = [
-  { id: 'day', label: '☀ DAY' },
-  { id: 'golden', label: '🌅 GOLD' },
-  { id: 'night', label: '🌙 NIGHT' },
+  { id: 'day', label: 'DAY' },
+  { id: 'golden', label: 'GOLD' },
+  { id: 'night', label: 'NIGHT' },
 ];
 let skyModeIdx = 0;
 
@@ -266,25 +267,25 @@ function updatePlaySoloCopy() {
   const diffSel = els.createDifficultySelect;
   const diffRaw = diffSel?.options?.[diffSel.selectedIndex]?.text || 'Rookie';
   const diffShort = diffRaw.replace(/\s*\(.*\)/, '');
-  let btnText = `⚡ Play ${pl.label}`;
+  let btnText = `Play ${pl.label}`;
   let hintText = `vs ${diffShort} AI · Saves your PB & record`;
 
   if (plId === 'decathlon') {
-    btnText = '⚡ Play 10-Sport Championship';
+    btnText = 'Play 10-Sport Championship';
     hintText = `Full 10-sport run (~3 min) · vs ${diffShort} AI · Saves PB & record`;
   } else if (plId === 'medley') {
-    btnText = '⚡ Play 4-Sport Medley';
+    btnText = 'Play 4-Sport Medley';
     hintText = `Sprint, Archery, Tennis & Hoops · vs ${diffShort} AI`;
   } else if (plId === 'track') {
-    btnText = '⚡ Play Track & Aquatics (3)';
+    btnText = 'Play Track & Aquatics (3)';
     hintText = `Sprint, Hurdles & Swimming · vs ${diffShort} AI`;
   } else if (plId === 'courts') {
-    btnText = '⚡ Play Courts & Range (4)';
+    btnText = 'Play Courts & Range (4)';
     hintText = `Archery, Skeet, Tennis & Hoops · vs ${diffShort} AI`;
   } else if (pl.events?.length === 1) {
     const ev = EVENTS.find((e) => e.id === pl.events[0]);
     if (ev) {
-      btnText = `⚡ Play ${ev.name} (1 Sport)`;
+      btnText = `Play ${ev.name} (1 Sport)`;
       hintText = `Quick solo event · vs ${diffShort} AI · Try to beat your PB`;
     }
   }
@@ -299,7 +300,7 @@ function renderShowcaseCards() {
     (ev, idx) => `
     <button type="button" class="mini-card playable" data-quick-sport="${ev.id}" title="Play ${ev.name} now">
       <span class="chip ${idx === 0 || idx === 9 ? 'chip-accent' : ''}">${ev.category}</span>
-      <strong>${ev.icon} ${ev.name}</strong>
+      <strong>${ev.name}</strong>
       <p>${ev.subtitle}</p>
       ${pbs[ev.id]?.label ? `<span class="mini-pb">Best: ${pbs[ev.id].label}</span>` : ''}
       <span class="mini-play-cue">Play →</span>
@@ -665,8 +666,8 @@ function renderLobby() {
       return `
       <li class="player-item ${p.team}">
         <div>
-          ${c.flag} <strong>${p.name}</strong> ${p.id === state.hostId ? '👑' : ''}
-          <span style="font-size:0.78rem;color:var(--muted);">(${TEAMS[p.team]?.short})</span>
+          <span title="${c.name}">${c.flag}</span> <strong>${p.name}</strong> ${p.id === state.hostId ? '<span class="host-tag">HOST</span>' : ''}
+          <span style="font-size:0.78rem;color:var(--muted);">(${c.code} · ${TEAMS[p.team]?.short})</span>
         </div>
         <span style="font-size:0.78rem;font-weight:700;color:${p.ready ? 'var(--ok-ink)' : 'var(--muted)'};">
           ${p.ready ? 'READY' : 'WAITING'}
@@ -690,7 +691,7 @@ function renderHud() {
   els.hudRoomCode.textContent = state.code;
   els.hudAlphaScore.textContent = state.teamScores?.alpha ?? 0;
   els.hudBravoScore.textContent = state.teamScores?.bravo ?? 0;
-  els.hudModeTitle.textContent = `SPORT ${state.eventIndex + 1}/${state.eventCount} · ${evMeta.icon} ${evMeta.name.toUpperCase()}`;
+  els.hudModeTitle.textContent = `SPORT ${state.eventIndex + 1}/${state.eventCount} · ${evMeta.name.toUpperCase()}`;
   const isMultiAttempt = ['longjump', 'javelin', 'shotput'].includes(state.currentEventId) && state.phase === 'active';
   const liveTimer = isMultiAttempt && typeof state.arena?.attemptTimer === 'number' ? state.arena.attemptTimer : state.phaseTimer;
   els.hudTimerOrWave.textContent = `${Math.max(0, liveTimer).toFixed(1)}s`;
@@ -733,10 +734,10 @@ function renderHud() {
         .map((p) => {
           const c = COUNTRIES.find((ct) => ct.code === p.country) || COUNTRIES[0];
           const pct = Math.max(2, Math.min(96, (p.ev?.dist || 0) * 0.94 + 2));
-          return `<span class="race-marker ${p.team} ${p.id === state.youId ? 'is-me' : ''}" style="left:${pct.toFixed(1)}%;" title="${p.name}: ${Math.round(p.ev?.dist || 0)}m">${c.flag}</span>`;
+          return `<span class="race-marker ${p.team} ${p.id === state.youId ? 'is-me' : ''}" style="left:${pct.toFixed(1)}%;" title="${c.name} · ${p.name}: ${Math.round(p.ev?.dist || 0)}m" aria-label="${c.name} ${p.name}">${c.flag}</span>`;
         })
         .join('');
-      els.raceProgressStrip.innerHTML = `<div class="race-progress-line"></div>${dots}<span class="race-flag-end">🏁</span>`;
+      els.raceProgressStrip.innerHTML = `<div class="race-progress-line"></div>${dots}<span class="race-flag-end">FIN</span>`;
     }
   }
   els.hudMatchupStrip.innerHTML = (state.players || [])
@@ -753,7 +754,7 @@ function renderHud() {
     .map((b) => `<div class="boost-pill">${b.text}</div>`)
     .join('');
 
-  // Boost Meter & Special Availability (Lawn Tennis uses Q=Smash / E=Drop from 50%!)
+  const touchNow = isTouchUi();
   const adr = me?.adrenaline ?? 0;
   els.adrenalinePct.textContent = `${adr}%`;
   els.adrenalineFill.style.width = `${adr}%`;
@@ -761,18 +762,21 @@ function renderHud() {
   const canSurge = state.phase === 'active' && adr >= (isTennis ? 50 : 100) && !me?.qteActive && !me?.ev?.finished;
   els.surgeBtn.disabled = !canSurge;
   els.surgeBtn.classList.toggle('ready', canSurge);
-  els.surgeBtn.textContent = isTennis ? '⚡ SMASH (Q) / DROP (E)' : '⚡ BOOST (Q)';
+  els.surgeBtn.textContent = isTennis
+    ? (touchNow ? 'Smash / Drop' : 'Smash (Q) / Drop (E)')
+    : (touchNow ? 'Boost' : 'Boost (Q)');
 
   const smashBtn = document.getElementById('tennisSmashBtn');
   const dropBtn = document.getElementById('tennisDropBtn');
   if (smashBtn) smashBtn.disabled = adr < 50;
   if (dropBtn) dropBtn.disabled = adr < 50;
 
-  // Rebuild sport control deck when event or stage changes
+  // Rebuild sport control deck when event, stage, or input mode (touch/keyboard) changes
   const stageKey = me?.ev?.stage || 'base';
-  if (state.currentEventId !== lastRenderedEventId || stageKey !== lastDynamicStage) {
+  if (state.currentEventId !== lastRenderedEventId || stageKey !== lastDynamicStage || touchNow !== lastTouchUi) {
     lastRenderedEventId = state.currentEventId;
     lastDynamicStage = stageKey;
+    lastTouchUi = touchNow;
     renderEventControls(state.currentEventId, me);
   }
 
@@ -791,7 +795,7 @@ function renderHud() {
       els.stageModal.innerHTML = `
         <div class="modal-card">
           <span class="kicker">SPORT ${state.eventIndex + 1} OF ${state.eventCount}</span>
-          <h2>${evMeta.icon} ${evMeta.name}</h2>
+          <h2>${evMeta.name}</h2>
           <div id="introCount" class="intro-countdown">${countLabel}</div>
           ${renderIntroKeycaps(state.currentEventId)}
           <p style="color:var(--muted);margin-top:6px;font-size:0.86rem;">${evMeta.subtitle}</p>
@@ -834,7 +838,7 @@ function renderHud() {
       els.stageModal.innerHTML = `
         <div class="modal-card">
           <span class="kicker">EVENT ${state.eventIndex + 1} OF ${state.eventCount} COMPLETE</span>
-          <h2>${evMeta.icon} ${evMeta.name}</h2>
+          <h2>${evMeta.name}</h2>
           ${
             myRow
               ? `<p style="font-size:0.86rem;margin:2px 0 4px;">You placed <strong>#${myRow.rank}</strong> · <strong>${myRow.stat}</strong> · earned <strong>+${myRow.pointsAwarded} athlete pts</strong>${newPBEvents.has(state.currentEventId) ? ' <span class="status-badge badge-pb">NEW PB</span>' : ''}</p>`
@@ -869,7 +873,7 @@ function renderHud() {
                     : '';
                   return `
                 <tr>
-                  <td>${r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank}</td>
+                  <td>${r.rank === 1 ? '<span aria-label="Gold medal">🥇</span> 1' : r.rank === 2 ? '<span aria-label="Silver medal">🥈</span> 2' : r.rank === 3 ? '<span aria-label="Bronze medal">🥉</span> 3' : r.rank}</td>
                   <td>${r.name}</td>
                   <td style="color:${TEAMS[r.team]?.color};font-weight:700;">${TEAMS[r.team]?.short}</td>
                   <td>${r.stat}${statusBadge}</td>
@@ -915,7 +919,7 @@ function renderHud() {
       els.stageModal.innerHTML = `
         <div class="modal-card">
           <span class="kicker">TRACK AND FIELD MEDAL CEREMONY</span>
-          <h2>🏆 ${winner}</h2>
+          <h2>${winner}</h2>
           ${
             pbList.length > 0
               ? `<p style="font-size:0.8rem;margin:2px 0 6px;"><span class="status-badge badge-pb">NEW PB</span> ${pbList.join(', ')}</p>`
@@ -941,10 +945,10 @@ function renderHud() {
                 .map(
                   (p, i) => `
                 <tr>
-                  <td>${i === 0 ? '👑' : i + 1}</td>
+                  <td>${i + 1}</td>
                   <td>${p.name}</td>
                   <td style="color:${TEAMS[p.team]?.color};font-weight:700;">${TEAMS[p.team]?.short}</td>
-                  <td>🥇${p.medals.gold} 🥈${p.medals.silver} 🥉${p.medals.bronze}</td>
+                  <td aria-label="${p.medals.gold} gold, ${p.medals.silver} silver, ${p.medals.bronze} bronze">🥇 ${p.medals.gold} · 🥈 ${p.medals.silver} · 🥉 ${p.medals.bronze}</td>
                   <td><strong>${p.totalMatchPoints}</strong></td>
                 </tr>`
                 )
@@ -986,68 +990,68 @@ function getFirstAttemptCue(evId, me) {
   const stage = me?.ev?.stage || 'run';
   if (evId === 'sprint') {
     return touch
-      ? 'After <strong>GO</strong>: alternate <strong>LEFT / RIGHT pads</strong> fast!'
-      : 'After <strong>GO</strong>: alternate <strong>A / D</strong> fast!';
+      ? 'After <strong>GO</strong>: alternate <strong>L / R</strong> fast.'
+      : 'After <strong>GO</strong>: alternate <strong>A / D</strong> fast.';
   }
   if (evId === 'hurdles') {
     return touch
-      ? 'Alternate <strong>L / R pads</strong> to run · tap <strong>JUMP</strong> before each hurdle!'
-      : 'Alternate <strong>A / D</strong> to run · press <strong>SPACE</strong> before each hurdle!';
+      ? 'Alternate <strong>L / R</strong> to run · tap <strong>Jump</strong> before each hurdle.'
+      : 'Alternate <strong>A / D</strong> to run · press <strong>Space</strong> before each hurdle.';
   }
   if (evId === 'longjump') {
     const dist = me?.ev?.dist || 0;
     const board = state.arena?.boardDist || 24;
     if (stage === 'run' && dist >= board - 5) {
-      return touch ? '<strong>GREEN BOARD!</strong> Tap <strong>JUMP</strong> before the red foul!' : '<strong>GREEN BOARD!</strong> Press <strong>SPACE</strong> before the red foul!';
+      return touch ? '<strong>Green board:</strong> tap <strong>Jump</strong> before the red foul.' : '<strong>Green board:</strong> press <strong>Space</strong> before the red foul.';
     }
     return touch
-      ? 'Tap <strong>L / R</strong> to sprint → tap <strong>JUMP</strong> on the <strong>green board</strong>!'
-      : 'Alternate <strong>A / D</strong> → press <strong>SPACE</strong> on the <strong>green board</strong>!';
+      ? 'Alternate <strong>L / R</strong> · tap <strong>Jump</strong> on the <strong>green board</strong>.'
+      : 'Alternate <strong>A / D</strong> · press <strong>Space</strong> on the <strong>green board</strong>.';
   }
   if (evId === 'javelin') {
     if (stage === 'angle') {
-      return touch ? 'Step 2/2: tap <strong>THROW NOW</strong> inside gold <strong>30°–42°</strong>!' : 'Step 2/2: press <strong>SPACE</strong> inside gold <strong>30°–42°</strong>!';
+      return touch ? 'Step 2/2: tap <strong>Throw</strong> inside gold <strong>30–42 deg</strong>.' : 'Step 2/2: press <strong>Space</strong> inside gold <strong>30–42 deg</strong>.';
     }
     return touch
-      ? 'Step 1/2: tap <strong>L / R</strong> speed → tap <strong>PHASE 2: AIM</strong> before 22m foul!'
-      : 'Step 1/2: alternate <strong>A / D</strong> → press <strong>SPACE</strong> before 22m foul!';
+      ? 'Step 1/2: alternate <strong>L / R</strong> · tap <strong>Aim</strong> before 22m foul.'
+      : 'Step 1/2: alternate <strong>A / D</strong> · press <strong>Space</strong> before 22m foul.';
   }
   if (evId === 'shotput') {
     if (stage === 'angle') {
-      return touch ? 'Step 2/2: tap <strong>THROW NOW</strong> inside gold <strong>38°–52°</strong>!' : 'Step 2/2: press <strong>SPACE</strong> inside gold <strong>38°–52°</strong>!';
+      return touch ? 'Step 2/2: tap <strong>Throw</strong> inside gold <strong>38–52 deg</strong>.' : 'Step 2/2: press <strong>Space</strong> inside gold <strong>38–52 deg</strong>.';
     }
     return touch
-      ? 'Step 1/2: tap <strong>L / R</strong> to build power → tap <strong>LOCK ANGLE</strong>!'
-      : 'Step 1/2: alternate <strong>A / D</strong> for power → press <strong>SPACE</strong> to lock angle!';
+      ? 'Step 1/2: alternate <strong>L / R</strong> for power · tap <strong>Lock Angle</strong>.'
+      : 'Step 1/2: alternate <strong>A / D</strong> for power · press <strong>Space</strong> to lock angle.';
   }
   if (evId === 'archery') {
     return touch
-      ? 'Check wind compass · aim upwind · <strong>hold &amp; release</strong> button to shoot!'
-      : 'Check wind compass · aim upwind · <strong>hold &amp; release</strong> Mouse or <strong>SPACE</strong>!';
+      ? 'Check wind compass · aim upwind · <strong>hold and release</strong> button to shoot.'
+      : 'Check wind compass · aim upwind · <strong>hold and release</strong> Mouse or <strong>Space</strong>.';
   }
   if (evId === 'skeet') {
     return touch
-      ? 'Track flying clays in sky · <strong>tap a clay</strong> or tap <strong>FIRE</strong>!'
-      : 'Track clays in sky · <strong>click a clay</strong> or aim + <strong>SPACE</strong>!';
+      ? 'Track flying clays · <strong>tap a clay</strong> or tap <strong>Fire</strong>.'
+      : 'Track flying clays · <strong>click a clay</strong> or aim and press <strong>Space</strong>.';
   }
   if (evId === 'tennis') {
     return touch
-      ? 'Slide or tap <strong>L / R</strong> · tap <strong>SWING</strong> as ball reaches you! (<strong>SMASH/DROP</strong> at 50%)'
-      : 'Move with <strong>A / D</strong> · press <strong>SPACE</strong> as ball reaches you! (<strong>Q</strong> Smash · <strong>E</strong> Drop)';
+      ? 'Tap <strong>L / R</strong> to move · tap <strong>Swing</strong> as ball arrives (<strong>Smash / Drop</strong> at 50%).'
+      : 'Move with <strong>A / D</strong> · press <strong>Space</strong> as ball arrives (<strong>Q</strong> Smash · <strong>E</strong> Drop).';
   }
   if (evId === 'basketball') {
     return touch
-      ? '<strong>Hold &amp; release</strong> shoot button in the <strong>gold zone</strong> (shifts every shot!)'
-      : '<strong>Hold &amp; release SPACE</strong> in the <strong>gold zone</strong> (shifts every shot!)';
+      ? '<strong>Hold and release</strong> button in the <strong>gold zone</strong> (shifts every shot).'
+      : '<strong>Hold and release Space</strong> in the <strong>gold zone</strong> (shifts every shot).';
   }
   if (evId === 'swimming') {
     const dist = me?.ev?.dist || 0;
     if (dist >= 42 && dist <= 52 && !me?.ev?.flippedTurn) {
-      return '<strong>50m wall ahead!</strong> Keep stroking for auto <strong>Flip-Turn boost</strong>!';
+      return '<strong>50m wall ahead:</strong> keep stroking for auto <strong>Flip-Turn boost</strong>.';
     }
     return touch
-      ? 'Alternate <strong>LEFT / RIGHT</strong> strokes · hit <strong>50m wall</strong> for Flip-Turn boost!'
-      : 'Alternate <strong>A / D</strong> strokes · hit <strong>50m wall</strong> for Flip-Turn boost!';
+      ? 'Alternate <strong>L / R</strong> strokes · hit <strong>50m wall</strong> for Flip-Turn boost.'
+      : 'Alternate <strong>A / D</strong> strokes · hit <strong>50m wall</strong> for Flip-Turn boost.';
   }
   return '';
 }
@@ -1089,8 +1093,8 @@ function renderIntroKeycaps(evId) {
     const verb = evId === 'swimming' ? 'Stroke Fast' : 'Run Fast';
     return touch
       ? `<div class="intro-keycaps">
-          <div class="keycap-pair"><span class="keycap-badge">L PAD</span><span class="keycap-badge alt">R PAD</span><span>${verb}</span></div>
-          <div class="keycap-pair"><span class="keycap-badge">BOOST</span><span>At 100%</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">L</span><span class="keycap-badge alt">R</span><span>${verb}</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Boost</span><span>At 100%</span></div>
         </div>`
       : `<div class="intro-keycaps">
           <div class="keycap-pair"><span class="keycap-badge">A</span><span class="keycap-badge alt">D</span><span>${verb}</span></div>
@@ -1100,72 +1104,71 @@ function renderIntroKeycaps(evId) {
   if (evId === 'hurdles') {
     return touch
       ? `<div class="intro-keycaps">
-          <div class="keycap-pair"><span class="keycap-badge">L / R</span><span>Run</span></div>
-          <div class="keycap-pair"><span class="keycap-badge alt">JUMP</span><span>Clear Hurdle</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">L</span><span class="keycap-badge alt">R</span><span>Run</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Jump</span><span>Clear Hurdle</span></div>
         </div>`
       : `<div class="intro-keycaps">
           <div class="keycap-pair"><span class="keycap-badge">A</span><span class="keycap-badge alt">D</span><span>Run</span></div>
-          <div class="keycap-pair"><span class="keycap-badge">SPACE</span><span>Jump Hurdle</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Space</span><span>Jump Hurdle</span></div>
         </div>`;
   }
   if (evId === 'longjump' || evId === 'javelin' || evId === 'shotput') {
     const step1 = evId === 'shotput' ? 'Spin Power' : 'Build Speed';
     const step2 = evId === 'longjump' ? 'Jump at Board' : 'Lock Angle & Throw';
-    const k2 = evId === 'longjump' ? 'JUMP' : 'AIM / THROW';
+    const k2 = evId === 'longjump' ? 'Jump' : 'Aim / Throw';
     return touch
       ? `<div class="intro-keycaps">
-          <div class="keycap-pair"><span class="keycap-badge">L / R</span><span>${step1}</span></div>
-          <div class="keycap-pair"><span class="keycap-badge alt">${k2}</span><span>${step2}</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">L</span><span class="keycap-badge alt">R</span><span>${step1}</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">${k2}</span><span>${step2}</span></div>
         </div>`
       : `<div class="intro-keycaps">
           <div class="keycap-pair"><span class="keycap-badge">A</span><span class="keycap-badge alt">D</span><span>${step1}</span></div>
-          <div class="keycap-pair"><span class="keycap-badge">SPACE</span><span>${step2}</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Space</span><span>${step2}</span></div>
         </div>`;
   }
   if (evId === 'archery') {
     return touch
       ? `<div class="intro-keycaps">
-          <div class="keycap-pair"><span class="keycap-badge">DRAG</span><span>Aim Upwind</span></div>
-          <div class="keycap-pair"><span class="keycap-badge alt">HOLD &amp; RELEASE</span><span>Shoot Arrow</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Drag</span><span>Aim Upwind</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">Hold &amp; Release</span><span>Shoot Arrow</span></div>
         </div>`
       : `<div class="intro-keycaps">
-          <div class="keycap-pair"><span class="keycap-badge">MOUSE</span><span>Aim Upwind</span></div>
-          <div class="keycap-pair"><span class="keycap-badge alt">HOLD &amp; RELEASE</span><span>Shoot Arrow</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Mouse</span><span>Aim Upwind</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">Hold Space</span><span>Release to Shoot</span></div>
         </div>`;
   }
   if (evId === 'skeet') {
     return touch
       ? `<div class="intro-keycaps">
-          <div class="keycap-pair"><span class="keycap-badge">TAP CLAY</span><span>Shoot Sky</span></div>
-          <div class="keycap-pair"><span class="keycap-badge alt">FIRE</span><span>Button</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Tap Clay</span><span>Aim &amp; Shoot</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">Fire</span><span>Button</span></div>
         </div>`
       : `<div class="intro-keycaps">
-          <div class="keycap-pair"><span class="keycap-badge">MOUSE</span><span>Track Clay</span></div>
-          <div class="keycap-pair"><span class="keycap-badge alt">CLICK / SPACE</span><span>Fire</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Mouse</span><span>Track Clay</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">Click / Space</span><span>Fire</span></div>
         </div>`;
   }
   if (evId === 'tennis') {
     return touch
       ? `<div class="intro-keycaps">
-          <div class="keycap-pair"><span class="keycap-badge">L / R</span><span>Move</span></div>
-          <div class="keycap-pair"><span class="keycap-badge">SWING</span><span>Hit Ball</span></div>
-          <div class="keycap-pair"><span class="keycap-badge alt">SMASH / DROP</span><span>50% Boost</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">L</span><span class="keycap-badge alt">R</span><span>Move</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Swing</span><span>Hit Ball</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">Smash / Drop</span><span>50% Boost</span></div>
         </div>`
       : `<div class="intro-keycaps">
           <div class="keycap-pair"><span class="keycap-badge">A</span><span class="keycap-badge alt">D</span><span>Run Baseline</span></div>
-          <div class="keycap-pair"><span class="keycap-badge">SPACE</span><span>Forehand / Backhand</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Space</span><span>Swing</span></div>
           <div class="keycap-pair"><span class="keycap-badge">Q</span><span>Smash</span><span class="keycap-badge alt">E</span><span>Drop Shot</span></div>
         </div>`;
   }
   if (evId === 'basketball') {
     return touch
       ? `<div class="intro-keycaps">
-          <div class="keycap-pair"><span class="keycap-badge">HOLD BUTTON</span><span>Charge Bar</span></div>
-          <div class="keycap-pair"><span class="keycap-badge alt">RELEASE</span><span>Hit Gold Zone</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Hold &amp; Release</span><span>Hit Gold Zone</span></div>
         </div>`
       : `<div class="intro-keycaps">
-          <div class="keycap-pair"><span class="keycap-badge">HOLD SPACE</span><span>Charge Bar</span></div>
-          <div class="keycap-pair"><span class="keycap-badge alt">RELEASE</span><span>Hit Gold Zone</span></div>
+          <div class="keycap-pair"><span class="keycap-badge">Hold Space</span><span>Charge Bar</span></div>
+          <div class="keycap-pair"><span class="keycap-badge alt">Release</span><span>Hit Gold Zone</span></div>
         </div>`;
   }
   return '';
@@ -1242,11 +1245,11 @@ function formatSubInfo(evId, me, evMeta) {
     if (sweetLabelEl) {
       const lo = Math.max(15, sweetPct - 9);
       const hi = Math.min(99, sweetPct + 9);
-      sweetLabelEl.textContent = `🎯 GOLD ${lo}–${hi}% (SHIFTS)`;
+      sweetLabelEl.textContent = `GOLD ${lo}–${hi}% (SHIFTS)`;
     }
     const pwr = localInput.bballCharging ? ` · POWER ${Math.round(localInput.bballPower * 100)}%` : ev.inFlight ? ' · IN FLIGHT…' : '';
     const lastRes = ev.lastShotResult ? ` · ${ev.lastShotResult}${ev.lastShotPts ? ` +${ev.lastShotPts}` : ''}` : '';
-    return `Score: ${ev.score || 0} (${ev.makes || 0}/${ev.shots || 0})${lastRes}${isMoney ? ' · 🌟 MONEYBALL NEXT!' : ''}${ev.fireTimer > 0 ? ' · 🔥 ON FIRE!' : ''}${pwr}`;
+    return `Score: ${ev.score || 0} (${ev.makes || 0}/${ev.shots || 0})${lastRes}${isMoney ? ' · MONEYBALL NEXT' : ''}${ev.fireTimer > 0 ? ' · ON FIRE' : ''}${pwr}`;
   }
   return evMeta.subtitle;
 }
@@ -1254,18 +1257,22 @@ function formatSubInfo(evId, me, evMeta) {
 function renderEventControls(evId, me) {
   els.eventControls.classList.remove('is-tennis');
   const stage = me?.ev?.stage || 'run';
+  const touch = isTouchUi();
+  const kL = touch ? 'L' : 'A';
+  const kR = touch ? 'R' : 'D';
+  const kJump = touch ? 'Jump' : 'Jump (Space)';
   if (evId === 'sprint' || evId === 'swimming') {
-    const label = evId === 'swimming' ? 'STROKE' : 'FOOT';
+    const noun = evId === 'swimming' ? 'Stroke' : 'Foot';
     els.eventControls.innerHTML = `
-      <button type="button" id="padLeftBtn" class="pad-btn">⬅️ LEFT ${label} (A / ←)</button>
-      <button type="button" id="padRightBtn" class="pad-btn">RIGHT ${label} (D / →) ➡️</button>
+      <button type="button" id="padLeftBtn" class="pad-btn">${touch ? `L · ${noun}` : `Left ${noun} (A)`}</button>
+      <button type="button" id="padRightBtn" class="pad-btn">${touch ? `R · ${noun}` : `Right ${noun} (D)`}</button>
     `;
     bindLRPads();
   } else if (evId === 'hurdles') {
     els.eventControls.innerHTML = `
-      <button type="button" id="padLeftBtn" class="pad-btn">⬅️ LEFT (A)</button>
-      <button type="button" id="padJumpBtn" class="pad-btn accent">🦘 JUMP HURDLE (SPACE)</button>
-      <button type="button" id="padRightBtn" class="pad-btn">RIGHT (D) ➡️</button>
+      <button type="button" id="padLeftBtn" class="pad-btn">${kL}</button>
+      <button type="button" id="padJumpBtn" class="pad-btn accent">${touch ? 'Jump' : 'Jump Hurdle (Space)'}</button>
+      <button type="button" id="padRightBtn" class="pad-btn">${kR}</button>
     `;
     bindLRPads();
     els.eventControls.querySelector('#padJumpBtn').addEventListener('pointerdown', (e) => {
@@ -1281,7 +1288,7 @@ function renderEventControls(evId, me) {
     els.eventControls.innerHTML = `
       <div style="flex:1;min-width:210px;">
         <div style="display:flex;justify-content:space-between;font-size:0.72rem;font-weight:800;margin-bottom:3px;">
-          <span id="ljLabel">RUN: A / D · JUMP AT BOARD (SPACE)</span>
+          <span id="ljLabel">${touch ? 'RUN: L / R · JUMP AT BOARD' : 'RUN: A / D · JUMP AT BOARD (SPACE)'}</span>
           <span id="ljStat">${dist.toFixed(1)}m / ${board}m</span>
         </div>
         <div class="qte-timing-bar" style="height:14px;">
@@ -1290,9 +1297,9 @@ function renderEventControls(evId, me) {
         </div>
         <div style="font-size:0.68rem;color:var(--muted);margin-top:2px;">Speed: <strong id="ljSpd">${spdPct}%</strong></div>
       </div>
-      <button type="button" id="padLeftBtn" class="pad-btn" style="max-width:110px;">⬅️ A</button>
-      <button type="button" id="padRightBtn" class="pad-btn" style="max-width:110px;">D ➡️</button>
-      <button type="button" id="padJumpBtn" class="pad-btn accent" style="max-width:185px;">🪽 JUMP (SPACE)</button>
+      <button type="button" id="padLeftBtn" class="pad-btn" style="max-width:110px;">${kL}</button>
+      <button type="button" id="padRightBtn" class="pad-btn" style="max-width:110px;">${kR}</button>
+      <button type="button" id="padJumpBtn" class="pad-btn accent" style="max-width:185px;">${kJump}</button>
     `;
     bindLRPads();
     els.eventControls.querySelector('#padJumpBtn').addEventListener('pointerdown', (e) => {
@@ -1304,11 +1311,11 @@ function renderEventControls(evId, me) {
     const canSpec = (me?.adrenaline || 0) >= 50;
     els.eventControls.classList.add('is-tennis');
     els.eventControls.innerHTML = `
-      <button type="button" id="tnLeftBtn" class="pad-btn tn-move">⬅️ A</button>
-      <button type="button" id="tnSwingBtn" class="pad-btn accent tn-swing">🎾 SWING <span class="key-hint">(SPACE)</span></button>
-      <button type="button" id="tennisSmashBtn" class="pad-btn tn-spec tn-smash" ${canSpec ? '' : 'disabled'}>⚡ SMASH <span class="key-hint">(Q)</span> 50%</button>
-      <button type="button" id="tennisDropBtn" class="pad-btn tn-spec tn-drop" ${canSpec ? '' : 'disabled'}>🪶 DROP <span class="key-hint">(E)</span> 50%</button>
-      <button type="button" id="tnRightBtn" class="pad-btn tn-move">D ➡️</button>
+      <button type="button" id="tnLeftBtn" class="pad-btn tn-move">${kL}</button>
+      <button type="button" id="tnSwingBtn" class="pad-btn accent tn-swing">Swing${touch ? '' : ' <span class="key-hint">(Space)</span>'}</button>
+      <button type="button" id="tennisSmashBtn" class="pad-btn tn-spec tn-smash" ${canSpec ? '' : 'disabled'}>Smash${touch ? '' : ' <span class="key-hint">(Q)</span>'} 50%</button>
+      <button type="button" id="tennisDropBtn" class="pad-btn tn-spec tn-drop" ${canSpec ? '' : 'disabled'}>Drop${touch ? '' : ' <span class="key-hint">(E)</span>'} 50%</button>
+      <button type="button" id="tnRightBtn" class="pad-btn tn-move">${kR}</button>
     `;
     els.eventControls.querySelector('#tnLeftBtn').addEventListener('pointerdown', () => {
       localInput.tennisX = clamp(localInput.tennisX - 0.34, -1, 1);
@@ -1337,15 +1344,15 @@ function renderEventControls(evId, me) {
     els.eventControls.innerHTML = `
       <div style="flex:1;min-width:190px;">
         <div style="display:flex;justify-content:space-between;font-size:0.74rem;font-weight:800;margin-bottom:4px;">
-          <span id="bballTargetLabel">🎯 TARGET ${sweetPct}% (SHIFTS EVERY SHOT)</span>
-          <span id="bballMeterText">HOLD SPACE TO CHARGE</span>
+          <span id="bballTargetLabel">TARGET ${sweetPct}% (SHIFTS)</span>
+          <span id="bballMeterText">${touch ? 'HOLD BUTTON TO CHARGE' : 'HOLD SPACE TO CHARGE'}</span>
         </div>
         <div class="qte-timing-bar" style="height:18px;">
           <div class="qte-sweet-zone" id="bballSweetZone" style="left:${zoneLeft}%;width:18%;"></div>
           <div class="qte-needle" id="bballNeedle" style="left:0%;"></div>
         </div>
       </div>
-      <button type="button" id="bballShootBtn" class="pad-btn accent" style="max-width:220px;">🏀 HOLD &amp; RELEASE (SPACE)</button>
+      <button type="button" id="bballShootBtn" class="pad-btn accent" style="max-width:220px;">${touch ? 'Hold &amp; Release' : 'Hold &amp; Release (Space)'}</button>
     `;
     const btn = els.eventControls.querySelector('#bballShootBtn');
     btn.addEventListener('pointerdown', (e) => {
@@ -1360,16 +1367,16 @@ function renderEventControls(evId, me) {
       els.eventControls.innerHTML = `
         <div style="flex:1;min-width:160px;">
           <div style="display:flex;justify-content:space-between;font-size:0.72rem;font-weight:800;margin-bottom:3px;">
-            <span>PHASE 1/2 · RUN-UP (ALTERNATE A / D)</span>
+            <span>PHASE 1/2 · RUN-UP (ALTERNATE ${kL} / ${kR})</span>
             <span id="javDistStat">${dist}m / 22m FOUL</span>
           </div>
           <div class="qte-timing-bar" style="height:14px;">
             <div id="javSpeedBar" style="height:100%;width:${spdPct}%;background:#0284c7;border-radius:4px;"></div>
           </div>
         </div>
-        <button type="button" id="padLeftBtn" class="pad-btn" style="max-width:130px;">⬅️ A</button>
-        <button type="button" id="padRightBtn" class="pad-btn" style="max-width:130px;">D ➡️</button>
-        <button type="button" id="padThrowBtn" class="pad-btn accent" style="max-width:190px;">PHASE 2: AIM (SPACE)</button>
+        <button type="button" id="padLeftBtn" class="pad-btn" style="max-width:110px;">${kL}</button>
+        <button type="button" id="padRightBtn" class="pad-btn" style="max-width:110px;">${kR}</button>
+        <button type="button" id="padThrowBtn" class="pad-btn accent" style="max-width:190px;">${touch ? 'Aim' : 'Aim (Space)'}</button>
       `;
       bindLRPads();
       els.eventControls.querySelector('#padThrowBtn').addEventListener('pointerdown', (e) => {
@@ -1382,7 +1389,7 @@ function renderEventControls(evId, me) {
       els.eventControls.innerHTML = `
         <div style="flex:1;min-width:210px;">
           <div style="display:flex;justify-content:space-between;font-size:0.72rem;font-weight:800;margin-bottom:3px;">
-            <span>PHASE 2/2 · RELEASE IN GOLD 30°–42°</span>
+            <span>PHASE 2/2 · RELEASE IN GOLD 30–42 deg</span>
             <span id="javAngleStat">${ang}°</span>
           </div>
           <div class="qte-timing-bar" style="height:18px;">
@@ -1390,7 +1397,7 @@ function renderEventControls(evId, me) {
             <div class="qte-needle" id="javAngleNeedle" style="left:${angPct}%;"></div>
           </div>
         </div>
-        <button type="button" id="padThrowBtn" class="pad-btn accent" style="max-width:220px;">🔱 THROW NOW (SPACE)</button>
+        <button type="button" id="padThrowBtn" class="pad-btn accent" style="max-width:220px;">${touch ? 'Throw' : 'Throw (Space)'}</button>
       `;
       els.eventControls.querySelector('#padThrowBtn').addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -1406,16 +1413,16 @@ function renderEventControls(evId, me) {
       els.eventControls.innerHTML = `
         <div style="flex:1;min-width:190px;">
           <div style="display:flex;justify-content:space-between;font-size:0.72rem;font-weight:800;margin-bottom:3px;">
-            <span>PHASE 1/2 · SPIN POWER (ALTERNATE A / D)</span>
+            <span>PHASE 1/2 · SPIN POWER (ALTERNATE ${kL} / ${kR})</span>
             <span id="shotPowerStat">${pwrPct}%</span>
           </div>
           <div class="qte-timing-bar" style="height:14px;">
             <div id="shotPowerBar" style="height:100%;width:${pwrPct}%;background:#ea580c;border-radius:4px;"></div>
           </div>
         </div>
-        <button type="button" id="padLeftBtn" class="pad-btn" style="max-width:110px;">⬅️ A</button>
-        <button type="button" id="padRightBtn" class="pad-btn" style="max-width:110px;">D ➡️</button>
-        <button type="button" id="shotNextBtn" class="pad-btn accent" style="max-width:195px;">LOCK ANGLE (SPACE)</button>
+        <button type="button" id="padLeftBtn" class="pad-btn" style="max-width:110px;">${kL}</button>
+        <button type="button" id="padRightBtn" class="pad-btn" style="max-width:110px;">${kR}</button>
+        <button type="button" id="shotNextBtn" class="pad-btn accent" style="max-width:195px;">${touch ? 'Lock Angle' : 'Lock Angle (Space)'}</button>
       `;
       bindLRPads();
       els.eventControls.querySelector('#shotNextBtn').addEventListener('pointerdown', (e) => {
@@ -1428,7 +1435,7 @@ function renderEventControls(evId, me) {
       els.eventControls.innerHTML = `
         <div style="flex:1;min-width:210px;">
           <div style="display:flex;justify-content:space-between;font-size:0.72rem;font-weight:800;margin-bottom:3px;">
-            <span>PHASE 2/2 · RELEASE IN GOLD 38°–52°</span>
+            <span>PHASE 2/2 · RELEASE IN GOLD 38–52 deg</span>
             <span id="shotAngleStat">${ang}°</span>
           </div>
           <div class="qte-timing-bar" style="height:18px;">
@@ -1436,7 +1443,7 @@ function renderEventControls(evId, me) {
             <div class="qte-needle" id="shotAngleNeedle" style="left:${angPct}%;"></div>
           </div>
         </div>
-        <button type="button" id="shotReleaseBtn" class="pad-btn accent" style="max-width:220px;">☄️ THROW NOW (SPACE)</button>
+        <button type="button" id="shotReleaseBtn" class="pad-btn accent" style="max-width:220px;">${touch ? 'Throw' : 'Throw (Space)'}</button>
       `;
       els.eventControls.querySelector('#shotReleaseBtn').addEventListener('pointerdown', (e) => {
         e.preventDefault();
@@ -1448,8 +1455,8 @@ function renderEventControls(evId, me) {
     }
   } else if (evId === 'archery') {
     els.eventControls.innerHTML = `
-      <span style="font-size:0.84rem;color:var(--muted);">Aim upwind on the 3D target, hold Mouse / Touch (or Space) to draw, release to fire!</span>
-      <button type="button" id="archFireBtn" class="pad-btn accent" style="max-width:210px;">🏹 HOLD &amp; RELEASE</button>
+      <span style="font-size:0.84rem;color:var(--muted);">${touch ? 'Aim upwind on the target, hold & release to shoot.' : 'Aim upwind with Mouse, hold Space or click to draw, release to shoot.'}</span>
+      <button type="button" id="archFireBtn" class="pad-btn accent" style="max-width:210px;">${touch ? 'Hold &amp; Release' : 'Hold &amp; Release (Space)'}</button>
     `;
     const btn = els.eventControls.querySelector('#archFireBtn');
     btn.addEventListener('pointerdown', (e) => {
@@ -1459,8 +1466,8 @@ function renderEventControls(evId, me) {
     btn.addEventListener('pointerup', () => releaseBow());
   } else if (evId === 'skeet') {
     els.eventControls.innerHTML = `
-      <span style="font-size:0.8rem;color:var(--muted);flex:1;">Tap any flying clay in the sky (or Aim + Fire)</span>
-      <button type="button" id="skeetFireBtn" class="pad-btn accent" style="max-width:190px;">🎯 FIRE (SPACE)</button>
+      <span style="font-size:0.8rem;color:var(--muted);flex:1;">${touch ? 'Tap any flying clay or press Fire.' : 'Track clays with Mouse, click or press Space to fire.'}</span>
+      <button type="button" id="skeetFireBtn" class="pad-btn accent" style="max-width:190px;">${touch ? 'Fire' : 'Fire (Space)'}</button>
     `;
     els.eventControls.querySelector('#skeetFireBtn')?.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -1555,7 +1562,7 @@ function showScoreboardModal(show) {
               <td>${i + 1}</td>
               <td>${p.name}</td>
               <td style="color:${TEAMS[p.team]?.color};font-weight:700;">${TEAMS[p.team]?.short}</td>
-              <td>🥇${p.medals.gold} 🥈${p.medals.silver} 🥉${p.medals.bronze}</td>
+              <td aria-label="${p.medals.gold} gold, ${p.medals.silver} silver, ${p.medals.bronze} bronze">🥇 ${p.medals.gold} · 🥈 ${p.medals.silver} · 🥉 ${p.medals.bronze}</td>
               <td><strong>${p.totalMatchPoints}</strong></td>
             </tr>`
             )
@@ -1714,6 +1721,7 @@ function bindEvents() {
     document.body.classList.toggle('touch-pad-on', forceTouch);
     els.touchToggleBtn.classList.toggle('touch-active', forceTouch);
     els.touchToggleBtn.textContent = forceTouch ? 'PAD: ON' : 'PAD';
+    if (state && state.phase !== 'lobby') renderHud();
   });
   els.timeOfDayBtn?.addEventListener('click', () => {
     skyModeIdx = (skyModeIdx + 1) % SKY_MODES.length;
@@ -1915,15 +1923,18 @@ function loop(now) {
           bar.style.background = pct >= 94 ? '#dc2626' : pct >= 82 ? '#22c55e' : '#0284c7';
         }
         if (lbl) {
+          const touchNow = isTouchUi();
           if (ev.stage === 'air') {
-            lbl.textContent = `🪽 IN FLIGHT · ${ev.takeoffGrade || 'JUMP!'}`;
+            lbl.textContent = `IN FLIGHT · ${ev.takeoffGrade || 'JUMP'}`;
             lbl.classList.remove('lj-foul-warn');
           } else if (ev.stage === 'done') {
-            lbl.textContent = ev.fouled ? '❌ FOUL OVER BOARD!' : `📏 MARK: ${(ev.currentMark || 0).toFixed(2)}m`;
+            lbl.textContent = ev.fouled ? 'FOUL OVER BOARD' : `MARK: ${(ev.currentMark || 0).toFixed(2)}m`;
             lbl.classList.toggle('lj-foul-warn', Boolean(ev.fouled));
           } else {
             const warn = (ev.dist || 0) >= board - 3.5;
-            lbl.textContent = warn ? '⚠️ BOARD! JUMP NOW (SPACE)' : 'RUN: A / D · JUMP AT BOARD (SPACE)';
+            lbl.textContent = warn
+              ? (touchNow ? 'BOARD! TAP JUMP NOW' : 'BOARD! JUMP NOW (SPACE)')
+              : (touchNow ? 'RUN: L / R · JUMP AT BOARD' : 'RUN: A / D · JUMP AT BOARD (SPACE)');
             lbl.classList.toggle('lj-foul-warn', warn);
           }
         }
@@ -1991,7 +2002,7 @@ function loop(now) {
           needle.style.background = inZone ? '#22c55e' : 'var(--ink)';
         }
         const label = document.getElementById('bballMeterText');
-        if (label) label.textContent = inZone ? `✓ ${Math.round(localInput.bballPower * 100)}% RELEASE!` : `POWER ${Math.round(localInput.bballPower * 100)}%`;
+        if (label) label.textContent = inZone ? `RELEASE! ${Math.round(localInput.bballPower * 100)}%` : `POWER ${Math.round(localInput.bballPower * 100)}%`;
       }
     }
   }

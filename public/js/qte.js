@@ -2,10 +2,10 @@ import { clamp, rateQteScore } from '/shared/constants.js';
 import { sfx } from './audio.js';
 
 const ARROWS = [
-  { dir: 'left', symbol: '⬅️', keys: ['ArrowLeft', 'KeyA'] },
-  { dir: 'up', symbol: '⬆️', keys: ['ArrowUp', 'KeyW'] },
-  { dir: 'right', symbol: '➡️', keys: ['ArrowRight', 'KeyD'] },
-  { dir: 'down', symbol: '⬇️', keys: ['ArrowDown', 'KeyS'] },
+  { dir: 'left', symbol: '←', keys: ['ArrowLeft', 'KeyA'] },
+  { dir: 'up', symbol: '↑', keys: ['ArrowUp', 'KeyW'] },
+  { dir: 'right', symbol: '→', keys: ['ArrowRight', 'KeyD'] },
+  { dir: 'down', symbol: '↓', keys: ['ArrowDown', 'KeyS'] },
 ];
 
 export class QteController {

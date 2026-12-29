@@ -1861,7 +1861,7 @@ export class GameRoom {
       const pts = isSuper ? 300 : 210;
       ev.score += pts;
       ev.lastHitText = `DROP SHOT +${pts}!`;
-      this.boostFeed.push({ text: `${player.name}: 🪶 DROP SHOT!`, team: player.team, at: this.eventElapsed });
+      this.boostFeed.push({ text: `${player.name}: Drop Shot`, team: player.team, at: this.eventElapsed });
     } else {
       ev.swingSide = 'smash';
       ev.shotKind = 'smash';
@@ -1872,7 +1872,7 @@ export class GameRoom {
       const pts = isSuper ? 340 : 240;
       ev.score += pts;
       ev.lastHitText = isSuper ? `SUPER SMASH +${pts}!` : `POWER SMASH +${pts}!`;
-      this.boostFeed.push({ text: `${player.name}: ⚡ ${isSuper ? 'SUPER ' : ''}SMASH!`, team: player.team, at: this.eventElapsed });
+      this.boostFeed.push({ text: `${player.name}: ${isSuper ? 'Super ' : ''}Smash`, team: player.team, at: this.eventElapsed });
       if (isSuper) {
         for (const mate of this.players.values()) {
           if (mate.id !== player.id && mate.team === player.team) {
